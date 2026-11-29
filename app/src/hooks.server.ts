@@ -1,4 +1,5 @@
 import { verifyToken } from "$lib/server/auth/jwt";
+import { findUserById } from "$lib/server/db/repositories/users.repositories";
 import { redirect } from "@sveltejs/kit";
 
 export async function handle({ event, resolve }) {
@@ -7,20 +8,37 @@ export async function handle({ event, resolve }) {
     event.locals.user = null;
     return await resolve(event);
   }
-  const user = await verifyToken(session);
-  if (user) {
+
+  const payload = await verifyToken(session);
+  const hasSessionClaims =
+    payload !== null &&
+    payload.purpose === undefined &&
+    (typeof payload.id === "string" || typeof payload.id === "number") &&
+    typeof payload.username === "string" &&
+    (payload.role === "administrador" || payload.role === "operador") &&
+    typeof payload.mustChangePassword === "boolean";
+
+  const userId = hasSessionClaims && payload ? Number(payload.id) : NaN;
+  const dbUser =
+    hasSessionClaims && Number.isInteger(userId)
+      ? await findUserById(userId)
+      : null;
+
+  if (hasSessionClaims && dbUser && dbUser.estado === true) {
     event.locals.user = {
-      id: user?.id,
-      username: user?.username,
-      role: user?.role,
+      id: userId,
+      username: String(payload?.username),
+      role: payload?.role as "administrador" | "operador",
+      mustChangePassword: dbUser.mustChangePassword,
     };
   } else {
-    // Token inválido o expirado: limpiamos la cookie
-      event.cookies.delete("session", { path: "/" });
+    // Token inválido, expirado, de otro propósito o usuario dado de baja.
+    event.cookies.delete("session", { path: "/" });
     event.locals.user = null;
   }
+
   if (event.url.pathname === "/auth/login" && event.locals.user) {
-    throw redirect(302, "/app");
+    throw redirect(302, event.locals.user.mustChangePassword ? "/auth/config" : "/app");
   }
   return await resolve(event);
 }

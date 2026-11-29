@@ -146,7 +146,7 @@ function seedAdmin(db) {
     for (const [pregunta, respuesta] of Object.entries(respuestas)) {
       const row = findPregunta.get(pregunta);
       if (!row) throw new Error(`Pregunta no sembrada en el catálogo: ${pregunta}`);
-      const normalizada = String(respuesta).trim().toLowerCase();
+      const normalizada = String(respuesta).trim();
       insertRespuesta.run(userId, row.id, bcrypt.hashSync(normalizada, BCRYPT_COST));
     }
     log(`${Object.keys(respuestas).length} respuestas de seguridad agregadas`);

@@ -3,9 +3,10 @@ declare module "datatables.net-buttons";
 declare module "datatables.net-buttons/js/buttons.html5.mjs";
 declare module "datatables.net-buttons/js/buttons.print.mjs";
 export interface SessionUser {
-	id: string;
+	id: number;
 	username: string;
 	role: 'administrador' | 'operador';
+  mustChangePassword: boolean
 }
 
 declare global {

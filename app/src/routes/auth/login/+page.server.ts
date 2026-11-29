@@ -32,19 +32,30 @@ export const actions = {
         error: { message: "Usuario o contraseña incorrectos" },
       });
     }
+    if (user.estado === false) {
+      return fail(403, {
+        error: {
+          message: "El usuario está inactivo. Contacte al administrador.",
+        },
+      });
+    }
+
     const token = await generateToken({
       id: user.id,
       username: user.username,
       role: user.rol,
-      needConfiguration: user.mustChangePassword
+      mustChangePassword: user.mustChangePassword,
     });
     event.cookies.set("session", token, {
       path: "/",
       httpOnly: true,
       sameSite: "strict",
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60*60*24//1d
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24, //1d
     });
-    throw redirect(303, "/app");
+    if (!user.mustChangePassword) {
+      throw redirect(303, "/app");
+    }
+    throw redirect(303, "/auth/config")
   },
 } satisfies Actions;

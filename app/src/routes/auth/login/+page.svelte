@@ -52,6 +52,7 @@ import { enhance } from "$app/forms";
               id="username"
               name="username"
               type="text"
+              autocomplete="username"
               class="field pl-10"
               placeholder="username"
               required
@@ -80,6 +81,7 @@ import { enhance } from "$app/forms";
               id="password"
               name="password"
               type={showPassword ? "text" : "password"}
+              autocomplete="current-password"
               class="field pl-10 pr-10"
               placeholder="••••••••"
               required

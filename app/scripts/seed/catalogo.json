@@ -1,11 +1,16 @@
 {
   "disciplinas": ["Artesanía", "Artes gráficas", "Danza", "Literatura", "Música", "Pintura", "Teatro"],
   "preguntas": [
-    { "pregunta": "¿Cuál era tu apodo o sobrenombre en la infancia?", "placeholder": "Ej: Titi, Nano..." },
-    { "pregunta": "¿Cuál fue el nombre de tu primera mascota?", "placeholder": "Ej: Toby, Luna..." },
     { "pregunta": "¿En qué ciudad se conocieron tus padres?", "placeholder": "Ej: Coro, Caracas..." },
-    { "pregunta": "¿Cómo se llamaba tu primera escuela o colegio?", "placeholder": "Ej: Escuela Básica..." },
-    { "pregunta": "¿Cuál era tu comida o plato favorito cuando eras niño?", "placeholder": "Ej: Arroz con pollo, arepas..." }
+    { "pregunta": "¿Cuál fue tu primer trabajo?", "placeholder": "Ej: Vendedor, mesero..." },
+    { "pregunta": "¿Cómo se llama tu mejor amigo o amiga?", "placeholder": "Ej: Ana, Carlos..." },
+    { "pregunta": "¿Cuál es el nombre de tu abuela materna?", "placeholder": "Ej: María, Rosa..." },
+    { "pregunta": "¿En qué ciudad viviste antes de la actual?", "placeholder": "Ej: Maracaibo, Valencia..." },
+    { "pregunta": "¿Qué carrera o formación profesional cursaste?", "placeholder": "Ej: Ingeniería, Contaduría..." },
+    { "pregunta": "¿Cuál era la marca y modelo de tu primer vehículo?", "placeholder": "Ej: Toyota Corolla, Ford Fiesta..." },
+    { "pregunta": "¿Cuál es tu libro favorito?", "placeholder": "Ej: El Principito, Cien años de soledad..." },
+    { "pregunta": "¿En qué año terminaste tus estudios?", "placeholder": "Ej: 2015, 2019..." },
+    { "pregunta": "¿Cómo se llama tu mascota actual?", "placeholder": "Ej: Fido, Luna..." }
   ],
   "estados": []
 }

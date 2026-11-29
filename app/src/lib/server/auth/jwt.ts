@@ -19,3 +19,23 @@ export async function verifyToken(token){
     return null
   }
 }
+
+export async function generateRecoveryToken(userId: string) {
+  return await new SignJWT({ sub: userId, purpose: "password-recovery" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(secretKey);
+}
+
+export async function verifyRecoveryToken(token: string): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(token, secretKey);
+    if (payload.purpose !== "password-recovery" || typeof payload.sub !== "string") {
+      return null;
+    }
+    return payload.sub;
+  } catch {
+    return null;
+  }
+}
