@@ -24,6 +24,7 @@ CREATE TABLE `cultor` (
 	`updated_at` integer DEFAULT (strftime('%s','now')) NOT NULL,
 	`created_by` integer NOT NULL,
 	`estado_cultor` text DEFAULT 'activo' NOT NULL,
+	`observaciones` text,
 	FOREIGN KEY (`parroquia_id`) REFERENCES `parroquia`(`id`) ON UPDATE no action ON DELETE restrict,
 	FOREIGN KEY (`disciplina_id`) REFERENCES `disciplina`(`id`) ON UPDATE no action ON DELETE restrict,
 	FOREIGN KEY (`created_by`) REFERENCES `usuarios`(`id`) ON UPDATE no action ON DELETE restrict,
@@ -103,8 +104,10 @@ CREATE TABLE `usuarios` (
 	`intentos_fallidos` integer DEFAULT 0 NOT NULL,
 	`bloqueado_hasta` integer,
 	`must_change_password` integer DEFAULT true NOT NULL,
+	`estado` integer DEFAULT 1 NOT NULL,
 	CONSTRAINT usuarios_rol_check CHECK (`rol` in ('administrador', 'operador')),
-	CONSTRAINT usuarios_intentos_check CHECK (`intentos_fallidos` >= 0)
+	CONSTRAINT usuarios_intentos_check CHECK (`intentos_fallidos` >= 0),
+	CONSTRAINT usuarios_estado_check CHECK (`estado` in (0, 1))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `agrupaciones_nombre_unique` ON `agrupaciones` (`nombre`);--> statement-breakpoint

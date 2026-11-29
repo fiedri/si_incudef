@@ -20,10 +20,12 @@ export const usuarios = sqliteTable(
     mustChangePassword: integer('must_change_password', { mode: 'boolean' })
     .notNull()
     .default(true),
+		estado: integer('estado', { mode: 'boolean' }).notNull().default(true)
 	},
 	(t) => ({
 		rolCheck: check('usuarios_rol_check', sql`${t.rol} in ('administrador', 'operador')`),
-		intentosCheck: check('usuarios_intentos_check', sql`${t.intentosFallidos} >= 0`)
+		intentosCheck: check('usuarios_intentos_check', sql`${t.intentosFallidos} >= 0`),
+		estadoCheck: check('usuarios_estado_check', sql`${t.estado} in (0, 1)`)
 	})
 );
 
@@ -119,9 +121,6 @@ export const cultor = sqliteTable(
 		// Opcionales y únicos: sin dato se guarda NULL.
 		email: text('email').unique(),
 		carnetPatria: text('carnet_patria').unique(),
-		disciplinaId: integer('disciplina_id')
-			.notNull()
-			.references(() => disciplina.id, { onDelete: 'restrict' }),
 		trayectoria: text('trayectoria').notNull(),
 		// Segundos unix.
 		createdAt: integer('created_at').notNull().default(sql`(strftime('%s','now'))`),
@@ -131,7 +130,9 @@ export const cultor = sqliteTable(
 			.references(() => usuarios.id, { onDelete: 'restrict' }),
 		estadoCultor: text('estado_cultor', { enum: ['activo', 'inactivo', 'fallecido'] })
 			.notNull()
-			.default('activo')
+			.default('activo'),
+		// Columna heredada de la BD; los cultores no la usan todavía en la UI.
+		observaciones: text('observaciones')
 	},
 	(t) => ({
 		cedulaUnique: uniqueIndex('cultor_tipo_cedula_cedula_unique').on(t.tipoCedula, t.cedula),
@@ -152,6 +153,21 @@ export const cultor = sqliteTable(
 	})
 );
 
+export const cultorDisciplina = sqliteTable(
+	'cultor_disciplina',
+	{
+		idCultor: integer('id_cultor')
+			.notNull()
+			.references(() => cultor.id, { onDelete: 'cascade' }),
+		idDisciplina: integer('id_disciplina')
+			.notNull()
+			.references(() => disciplina.id, { onDelete: 'cascade' })
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.idCultor, t.idDisciplina] })
+	})
+);
+
 export const cultorAgrupacion = sqliteTable(
 	'cultor_agrupacion',
 	{
@@ -167,22 +183,4 @@ export const cultorAgrupacion = sqliteTable(
 		pk: primaryKey({ columns: [t.idCultor, t.idAgrupacion] }),
 		rolCheck: check('cultor_agrupacion_rol_check', sql`${t.rol} in ('lider', 'miembro')`)
 	})
-);
-
-export const proteccionSocial = sqliteTable(
-	'proteccion_social',
-	{
-		id: integer('id').primaryKey({ autoIncrement: true }),
-		idCultor: integer('id_cultor')
-			.notNull()
-			.unique()
-			.references(() => cultor.id, { onDelete: 'cascade' }),
-		patologias: text('patologias'),
-		necesidadFinanciamiento: text('necesidad_financiamiento'),
-		condicionHabitacional: text('condicion_habitacional'),
-		requerimientoSubsidio: text('requerimiento_subsidio'),
-		observaciones: text('observaciones'),
-		// Segundos unix.
-		updatedAt: integer('updated_at').notNull().default(sql`(strftime('%s','now'))`)
-	}
 );
