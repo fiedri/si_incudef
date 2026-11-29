@@ -17,8 +17,12 @@ PASO 1: COPIAR LA CARPETA
 
 PASO 2: INSTALAR
   Doble clic en  install.bat
-  Debe mostrar "Arquitectura detectada: x64" (o x86) y
-  "Instalacion completa".
+  Debe mostrar "Arquitectura detectada: x64" (o x86),
+  "Inicializando base de datos..." y "Instalacion completa".
+  No hace falta ejecutarlo como Administrador: la aplicacion solo
+  escucha en 127.0.0.1 y no abre ningun puerto al exterior.
+  Si algo falla, la ventana queda abierta y muestra el motivo antes
+  de cerrarse.
   Si muestra "este paquete no incluye el binario para x86", avisar a
   quien entrego el sistema: falta compilar el binario de 32 bits.
 
@@ -38,9 +42,11 @@ BASE DE DATOS
   install.bat crea data\sistema.db la primera vez y muestra la clave
   temporal del administrador. Esa clave tambien queda en
   logs\inicializacion.log. Cambiala al entrar por primera vez.
-  Si se ejecuta install.bat otra vez, la base existente no se toca.
+  Si se ejecuta install.bat otra vez, se revisan las migraciones de la
+  base existente; la clave del administrador no se cambia.
   Para usar una clave propia, crear un archivo .env con
-  ADMIN_PASSWORD=... en esta carpeta antes de instalar.
+  ADMIN_PASSWORD=... en esta carpeta antes de instalar. En ese caso no
+  se genera clave temporal: logs\inicializacion.log lo indica.
 
 RESPALDOS
   Ejecutar  backup.bat  una vez por dia, o programarlo.
@@ -49,7 +55,7 @@ RESPALDOS
   Sin respaldos no hay forma de recuperar la informacion.
 
 SI ALGO FALLA
-  logs\instalacion.log      que paso al instalar
+  logs\instalacion.log      que paso al instalar (debe terminar en "OK")
   logs\inicializacion.log   que paso al crear la base de datos
   logs\servidor.log         que paso al iniciar
   logs\respaldo.log         que paso con los respaldos

@@ -115,6 +115,7 @@ function seedAdmin(db) {
     return null;
   }
   const generated = !process.env.ADMIN_PASSWORD;
+  if (!generated) log('Clave del administrador provista por ADMIN_PASSWORD; no se muestra.');
   const password = process.env.ADMIN_PASSWORD ?? randomBytes(18).toString('base64url');
 
   if (Buffer.byteLength(password) > 72) {
@@ -203,5 +204,5 @@ async function main() {
 main().catch((error) => {
   console.error(`[db:init] ERROR: ${error.message}`);
   removePartialDb();
-  process.exit(1);
+  process.exitCode = 1;
 });

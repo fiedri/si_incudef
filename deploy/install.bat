@@ -15,17 +15,23 @@ echo Arquitectura detectada: %ARCH% >> "%LOG%"
 echo Arquitectura detectada: %ARCH%
 
 rem --- preflight ---
-if not exist "bin\node-%ARCH%.exe" (
-  echo ERROR: falta bin\node-%ARCH%.exe >> "%LOG%"
+rem El bundle generado deja node-x64.exe; un checkout raw conserva node-x64\node.exe.
+set "NODE_SRC="
+if exist "bin\node-%ARCH%.exe" (
+  set "NODE_SRC=bin\node-%ARCH%.exe"
+) else if exist "bin\node-%ARCH%\node.exe" (
+  set "NODE_SRC=bin\node-%ARCH%\node.exe"
+) else (
+  echo ERROR: falta bin\node-%ARCH%.exe o bin\node-%ARCH%\node.exe >> "%LOG%"
   echo ERROR: este paquete no incluye el runtime para %ARCH%.
   echo Ver LEEME.txt
-  exit /b 1
+  goto :fail
 )
 if not exist "bin\better_sqlite3-%ARCH%.node" (
   echo ERROR: falta bin\better_sqlite3-%ARCH%.node >> "%LOG%"
   echo ERROR: este paquete no incluye el modulo nativo para %ARCH%.
   echo Ver LEEME.txt
-  exit /b 1
+  goto :fail
 )
 
 rem --- carpetas ---
@@ -35,18 +41,18 @@ if not exist "backups" mkdir "backups"
 if not exist "app\node_modules\better-sqlite3\build\Release" mkdir "app\node_modules\better-sqlite3\build\Release"
 
 rem --- copias ---
-copy /y "bin\node-%ARCH%.exe" "runtime\node.exe" >nul
+copy /y "%NODE_SRC%" "runtime\node.exe" >nul
 if errorlevel 1 (
   echo ERROR: no se pudo copiar node.exe. Detenga el servidor con stop.bat >> "%LOG%"
   echo ERROR: no se pudo copiar node.exe. Si la aplicacion esta abierta, ejecute stop.bat.
-  exit /b 1
+  goto :fail
 )
 
 copy /y "bin\better_sqlite3-%ARCH%.node" "app\node_modules\better-sqlite3\build\Release\better_sqlite3.node" >nul
 if errorlevel 1 (
   echo ERROR: no se pudo copiar el modulo nativo >> "%LOG%"
   echo ERROR: no se pudo copiar el modulo nativo.
-  exit /b 1
+  goto :fail
 )
 
 rem --- prueba real: que node.exe cargue el modulo nativo ---
@@ -54,27 +60,22 @@ rem --- prueba real: que node.exe cargue el modulo nativo ---
 if errorlevel 1 (
   echo ERROR: node.exe no pudo cargar better-sqlite3 >> "%LOG%"
   echo ERROR: la instalacion fallo al probar el modulo nativo.
-  exit /b 1
+  goto :fail
 )
 
-rem --- base de datos: se crea una sola vez, en esta maquina ---------------
+rem --- base de datos: init-db es idempotente; siempre se verifica ----------
 set "DATABASE_PATH=%CD%\data\sistema.db"
 if exist "data\sistema.db" (
-  echo Base de datos existente; no se modifica.
-  goto :db_ok
-)
-
-rem --- regla de firewall (limpieza de bloqueos y permiso) ---
-echo Configurando permisos de red... >> "%LOG%"
-netsh advfirewall firewall delete rule name=all program="%CD%\runtime\node.exe" >nul 2>&1
-netsh advfirewall firewall add rule name="Sistema Cultores Portable" dir=in action=allow program="%CD%\runtime\node.exe" enable=yes profile=any >nul 2>&1
-if errorlevel 1 (
-  echo WARNING: No se pudo agregar la regla de firewall automaticamente. >> "%LOG%"
-  echo (Ejecute install.bat como Administrador si el sistema bloquea el puerto).
+  echo Base de datos existente; se verifican las migraciones. >> "%LOG%"
 ) else (
-  echo Permisos de red configurados correctamente. >> "%LOG%"
+  echo Creando base de datos por primera vez... >> "%LOG%"
 )
 
+rem El servidor escucha solo en 127.0.0.1: no necesita regla de firewall ni
+rem permisos de administrador. Los comandos de red se ejecutaban antes de
+rem init-db y podian detener la instalacion sin dejar rastro en el log.
+
+echo Inicializando base de datos... >> "%LOG%"
 echo Inicializando base de datos...
 "runtime\node.exe" "app\scripts\init-db.mjs" > "logs\inicializacion.log" 2>&1
 if errorlevel 1 (
@@ -83,8 +84,9 @@ if errorlevel 1 (
   echo Detalle en logs\inicializacion.log
   type "logs\inicializacion.log"
   if exist "data\sistema.db" del /f /q "data\sistema.db"
-  exit /b 1
+  goto :fail
 )
+echo Base de datos inicializada. >> "%LOG%"
 
 findstr /C:"CLAVE:" "logs\inicializacion.log" >nul
 if not errorlevel 1 (
@@ -103,3 +105,9 @@ if not errorlevel 1 (
 echo OK >> "%LOG%"
 echo Instalacion completa. Ejecute init.vbs
 exit /b 0
+
+:fail
+echo.
+echo La instalacion se detuvo. El motivo queda en logs\instalacion.log.
+pause
+exit /b 1
