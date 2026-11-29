@@ -11,6 +11,7 @@
   export let createLabel = "Nuevo registro";
   export let entityName = "registro";
   export let columnLabels: Record<string, string> = {};
+  export let columnFormatters: Record<string, (value: unknown) => string> = {};
   export let keyField = "id";
   export let onCreate: () => void = () => {};
   export let onEdit: (row: Record<string, unknown>) => void = () => {};
@@ -59,7 +60,15 @@
 
   function buildColumns() {
     return [
-      ...columns.map((column) => ({ data: column })),
+      ...columns.map((column) => {
+        const formatter = columnFormatters[column];
+        if (!formatter) return { data: column };
+        return {
+          data: column,
+          render: (value: unknown, type: string) =>
+            type === "display" ? formatter(value) : value,
+        };
+      }),
       {
         data: null,
         orderable: false,

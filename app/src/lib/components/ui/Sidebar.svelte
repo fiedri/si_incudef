@@ -1,9 +1,21 @@
 <script lang="ts">
-  import { House, Drama, Clipboard, Settings, User, SquareArrowRightExit } from "lucide-svelte";
+  import { House, Drama, Clipboard, History, Settings, User, UsersRound, SquareArrowRightExit } from "lucide-svelte";
   import { ui, DialogType } from "$lib/stores/ui.store";
   import { page } from "$app/stores";
 
-  export let user: { role: 'administrador' | 'operador' };
+  export let user: { role: 'administrador' | 'operador'; username?: string };
+
+  $: nombreUsuario = user.username ?? "Usuario";
+  $: inicialesUsuario =
+    nombreUsuario
+      .split(/[\s._-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((parte) => parte.charAt(0))
+      .join("")
+      .toUpperCase() || "U";
+  $: rolUsuario =
+    user.role === "administrador" ? "Administrador" : "Operador";
 
   let pages = [
     {
@@ -13,10 +25,22 @@
       adminOnly: false
     },
     {
+      name: "Agrupaciones",
+      link: "/app/agrupaciones",
+      icon: UsersRound,
+      adminOnly: false
+    },
+    {
       name: "Reportes",
       link: "/app/reportes",
       icon: Clipboard,
       adminOnly: false
+    },
+    {
+      name: "Bitácora",
+      link: "/app/bitacora",
+      icon: History,
+      adminOnly: true
     },
     {
       name: "Usuarios",
@@ -79,6 +103,25 @@
       </li>
     {/each}
   </ul>
+
+  <div class="mx-gutter-md mb-gutter-md rounded-lg border border-white/10 bg-white/5 p-gutter-sm">
+    <div class="flex items-center gap-gutter-sm">
+      <div
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 font-sans text-label-md font-bold text-slate-100 ring-1 ring-white/25"
+      >
+        {inicialesUsuario}
+      </div>
+      <div class="flex min-w-0 flex-col font-sans leading-tight">
+        <span class="truncate text-label-md font-bold text-slate-100">{nombreUsuario}</span>
+        <span class="text-body-sm text-slate-100/60">{rolUsuario}</span>
+      </div>
+      <span
+        class="ml-auto h-2 w-2 shrink-0 rounded-full bg-success ring-2 ring-primary"
+        title="Sesión activa"
+      ></span>
+    </div>
+  </div>
+
  <hr class="border-muted-foreground border" > 
   <ul class="p-4">
     {#if user.role === 'administrador'}
