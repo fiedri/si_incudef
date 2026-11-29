@@ -2,7 +2,7 @@ import { fail } from "@sveltejs/kit";
 import { z } from "zod";
 import type { Actions, PageServerLoad } from "./$types";
 import { requireRole } from "$lib/server/auth/guards";
-import { createUserSchema } from "$lib/schemas/auth";
+import { createUserSchema, updateUserSchema } from "$lib/schemas/auth";
 import { hashPassword } from "$lib/server/auth/password";
 import {
   countAdmins,
@@ -11,13 +11,10 @@ import {
   findUserById,
   findUserByUsername,
   getAllUsers,
-  updateUserRole,
+  updateUser,
 } from "$lib/server/db/repositories/users.repositories";
 
 const idSchema = z.coerce.number().int().positive();
-const roleSchema = z.enum(["operador", "administrador"], {
-  errorMap: () => ({ message: "Selecciona un rol válido" }),
-});
 
 function readId(formData: FormData) {
   const result = idSchema.safeParse(formData.get("id"));
@@ -59,17 +56,24 @@ export const actions = {
     const currentUser = requireRole(event, "administrador");
     const formData = await event.request.formData();
     const id = readId(formData);
-    const roleResult = roleSchema.safeParse(formData.get("role"));
-    if (id === null || !roleResult.success) {
+    const result = updateUserSchema.safeParse({
+      role: formData.get("role"),
+      estado: formData.get("estado"),
+    });
+    if (id === null || !result.success) {
       return fail(400, {
         error: {
           ...(id === null ? { id: ["Identificador no válido"] } : {}),
-          ...(!roleResult.success ? { role: ["Selecciona un rol válido"] } : {}),
+          ...(result.success ? {} : result.error.flatten().fieldErrors),
         },
       });
     }
+    const { role, estado } = result.data;
+    const isActive = estado === "true";
     if (isSelf(id, currentUser)) {
-      return fail(400, { error: { id: ["No puede cambiar su propio rol"] } });
+      return fail(400, {
+        error: { id: ["No puede modificar su propio usuario"] },
+      });
     }
 
     const target = await findUserById(id);
@@ -78,15 +82,16 @@ export const actions = {
     }
     if (
       target.rol === "administrador" &&
-      roleResult.data !== "administrador" &&
+      target.estado === true &&
+      (role !== "administrador" || !isActive) &&
       (await countAdmins()) <= 1
     ) {
       return fail(400, {
-        error: { id: ["No puede degradar al último administrador"] },
+        error: { id: ["No puede degradar ni desactivar al último administrador"] },
       });
     }
 
-    const [updated] = await updateUserRole(id, roleResult.data);
+    const [updated] = await updateUser(id, role, isActive);
     if (!updated) {
       return fail(404, { error: { id: ["El usuario ya no existe"] } });
     }
@@ -94,7 +99,7 @@ export const actions = {
     return {
       success: true,
       username: updated.username,
-      notification: `Rol de ${updated.username} actualizado correctamente.`,
+      notification: `Usuario ${updated.username} actualizado correctamente.`,
     };
   },
 
@@ -115,7 +120,11 @@ export const actions = {
     if (!target) {
       return fail(404, { error: { id: ["El usuario ya no existe"] } });
     }
-    if (target.rol === "administrador" && (await countAdmins()) <= 1) {
+    if (
+      target.rol === "administrador" &&
+      target.estado === true &&
+      (await countAdmins()) <= 1
+    ) {
       return fail(400, {
         error: { id: ["No puede eliminar al último administrador"] },
       });

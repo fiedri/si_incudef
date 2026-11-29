@@ -1,12 +1,10 @@
 <script lang="ts">
   import Button from "$lib/components/ui/Button.svelte";
-  import Header from "$lib/components/ui/Header.svelte";
   import StadisticCards from "$lib/components/ui/StadisticCards.svelte";
   import Datatable from "$lib/components/ui/Datatable.svelte";
   import { enhance } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import {
-    Plus,
     UserRound,
     ShieldUser,
     X,
@@ -21,21 +19,30 @@
   export let form;
 
   type UserRole = "operador" | "administrador";
-  type EditingUser = { id: number; username: string; rol: UserRole };
+  type EditingUser = {
+    id: number;
+    username: string;
+    rol: UserRole;
+    estado: boolean;
+  };
 
   let showPassword = false;
   let filtro = "";
   let selectedRole: UserRole = "operador";
+  let selectedEstado = true;
   let editingUser: EditingUser | null = null;
   let modalVisible = false;
 
   $: isEditing = Boolean(editingUser);
   $: adminCount =
-    data.allUsers?.filter((user) => user.Role === "administrador").length ?? 0;
+    data.allUsers?.filter(
+      (user) => user.Role === "administrador" && user.Estado === true
+    ).length ?? 0;
 
   function getRowActions(row: Record<string, unknown>) {
     const isSelf = Number(row.id) === Number(data.user.id);
-    const isLastAdmin = row.Role === "administrador" && adminCount <= 1;
+    const isLastAdmin =
+      row.Role === "administrador" && row.Estado === true && adminCount <= 1;
     if (!isSelf && !isLastAdmin) return {};
 
     return {
@@ -59,6 +66,7 @@
   function openCreateModal() {
     editingUser = null;
     selectedRole = "operador";
+    selectedEstado = true;
     modalVisible = true;
   }
 
@@ -67,8 +75,10 @@
       id: Number(row.id),
       username: String(row["Nombre de usuario"]),
       rol: row.Role as UserRole,
+      estado: Boolean(row.Estado),
     };
     selectedRole = editingUser.rol;
+    selectedEstado = editingUser.estado;
     modalVisible = true;
   }
 
@@ -126,19 +136,23 @@
       ],
     },
   };
-</script>
 
-<Header
-  bind:searchValue={filtro}
-  searchPlaceholder="Buscar usuario..."
-  showAction={false}
-  userName={data.user.username}
-  userRole={data.user.role}
-  userInitials={data.user.username.slice(0, 2)}
-  on:search={buscarCultores}
->
-  <Plus slot="action-icon" size={18} />
-</Header>
+  function escapeHtml(value: unknown) {
+    return String(value).replace(/[&<>"']/g, (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!)
+    );
+  }
+
+  const columnFormatters: Record<string, (value: unknown) => string> = {
+    Estado: (value) => {
+      const active = Boolean(value);
+      return `<span class="inline-flex items-center gap-gutter-xs text-label-md font-label ${active ? "text-success" : "text-error"}">
+        <span class="h-2 w-2 rounded-full ${active ? "bg-success" : "bg-error"}"></span>
+        ${active ? "Activo" : "Inactivo"}
+      </span>`;
+    },
+  };
+</script>
 
 <section class="px-10 py-6 overflow-y-auto">
   <div class="flex flex-row justify-between items-center">
@@ -166,7 +180,12 @@
     entityName="usuario"
     createLabel="Agregar usuario"
     keyField="id"
-    columnLabels={{ "Nombre de usuario": "Nombre de usuario", Role: "Rol" }}
+    columnLabels={{
+      "Nombre de usuario": "Nombre de usuario",
+      Role: "Rol",
+      Estado: "Estado",
+    }}
+    {columnFormatters}
     onCreate={openCreateModal}
     onEdit={openEditModal}
     removeAction="remove"
@@ -202,7 +221,7 @@
           </h2>
           <p class="text-body-md text-muted-foreground">
             {isEditing
-              ? "Actualice el rol asignado al usuario."
+              ? "Actualice el rol y el estado del usuario."
               : "Asigna credenciales y roles."}
           </p>
         </div>
@@ -291,6 +310,34 @@
               </div>
             {/if}
           </fieldset>
+
+          {#if isEditing}
+            <fieldset class="flex flex-col gap-2">
+              <legend class="text-label-lg text-on-surface mb-1">Estado:</legend>
+
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  value="true"
+                  name="estado"
+                  checked={selectedEstado}
+                  on:change={() => (selectedEstado = true)}
+                />
+                <span class="text-success">Activo</span>
+              </label>
+
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  value="false"
+                  name="estado"
+                  checked={!selectedEstado}
+                  on:change={() => (selectedEstado = false)}
+                />
+                <span class="text-error">Inactivo</span>
+              </label>
+            </fieldset>
+          {/if}
 
           {#if !isEditing}
             <fieldset class="flex flex-col gap-gutter-md">
