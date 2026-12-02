@@ -47,6 +47,25 @@ yarn preview  # previsualizar el build
 yarn check    # verificación de tipos
 ```
 
+## Base de datos y catálogo geográfico
+
+Ejecutar desde `app/`:
+
+```bash
+yarn db:init   # aplica migraciones y siembra catálogos + administrador
+```
+
+El catálogo de estados, municipios y parroquias vive en `app/scripts/seed/catalogo.json`.
+Para regenerarlo desde el dataset administrativo (GeoJSON ADM3):
+
+```bash
+node scripts/seed/build-catalogo.mjs          # escribe catalogo.json
+node scripts/seed/build-catalogo.mjs --check  # falla si el JSON no está sincronizado
+```
+
+La fuente por defecto es `scripts/seed/ven_admin_boundaries.geojson/ven_admin3.geojson`
+(el `.xlsx` contiene el mismo dataset).
+
 ## Documentación
 
 Requerimientos funcionales y decisiones de arquitectura en [`docs/`](./docs).

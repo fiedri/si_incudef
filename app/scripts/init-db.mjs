@@ -87,11 +87,15 @@ function seedCatalog(db, catalog) {
   );
   const findEstado = db.prepare('SELECT id FROM estado WHERE nombre = ?');
   const insertMunicipio = db.prepare(
-    'INSERT INTO municipio (nombre, estado_id) VALUES (?, ?) ON CONFLICT DO NOTHING'
+    'INSERT INTO municipio (nombre, estado_id) VALUES (?, ?) ON CONFLICT(estado_id, nombre) DO NOTHING'
   );
-  const findMunicipio = db.prepare('SELECT id FROM municipio WHERE nombre = ?');
+  // El nombre de municipio se repite entre estados (p. ej. "Sucre"), así que la
+  // búsqueda debe acotarse al estado para no colgar parroquias del municipio erróneo.
+  const findMunicipio = db.prepare(
+    'SELECT id FROM municipio WHERE nombre = ? AND estado_id = ?'
+  );
   const insertParroquia = db.prepare(
-    'INSERT INTO parroquia (nombre, municipio_id) VALUES (?, ?) ON CONFLICT DO NOTHING'
+    'INSERT INTO parroquia (nombre, municipio_id) VALUES (?, ?) ON CONFLICT(municipio_id, nombre) DO NOTHING'
   );
 
   for (const estado of catalog.estados ?? []) {
@@ -99,7 +103,7 @@ function seedCatalog(db, catalog) {
     const idEstado = findEstado.get(estado.nombre).id;
     for (const municipio of estado.municipios ?? []) {
       insertMunicipio.run(municipio.nombre, idEstado);
-      const idMunicipio = findMunicipio.get(municipio.nombre).id;
+      const idMunicipio = findMunicipio.get(municipio.nombre, idEstado).id;
       for (const parroquia of municipio.parroquias ?? []) {
         insertParroquia.run(parroquia, idMunicipio);
       }
