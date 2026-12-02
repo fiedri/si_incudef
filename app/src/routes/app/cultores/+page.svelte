@@ -13,6 +13,9 @@
     X,
     AlertCircle,
   } from "lucide-svelte";
+  import type { PageData } from "./$types";
+
+  export let data: PageData;
 
   type EstadoCultor = "activo" | "inactivo" | "fallecido";
   type StatusFilter = "all" | EstadoCultor;
@@ -167,23 +170,6 @@
     "Teatro",
   ];
 
-  // Catálogos de selección de demostración con dependencia estado -> municipio -> parroquia.
-  const ubicacionesMock = [
-    {
-      estado: "Falcón",
-      municipios: [
-        { nombre: "Carirubana", parroquias: ["Punta Cardón"] },
-        { nombre: "Colina", parroquias: ["La Vela"] },
-        { nombre: "Miranda", parroquias: ["San Antonio", "Santa Ana"] },
-        { nombre: "Zamora", parroquias: ["Puerto Cumarebo"] },
-      ],
-    },
-    {
-      estado: "Lara",
-      municipios: [{ nombre: "Iribarren", parroquias: ["Catedral", "El Cuje"] }],
-    },
-  ];
-
   let modalVisible = false;
   let formError = "";
   let tipoCedula: "V" | "E" = "V";
@@ -193,9 +179,9 @@
   let sexo: "M" | "F" = "F";
   let fechaNacimiento = "";
   let lugarNacimiento = "";
-  let estadoSeleccionado = "";
-  let municipioSeleccionado = "";
-  let parroquiaSeleccionada = "";
+  let estadoSeleccionado: number | "" = "";
+  let municipioSeleccionado: number | "" = "";
+  let parroquiaSeleccionada: number | "" = "";
   let direccion = "";
   let telefono = "";
   let email = "";
@@ -206,19 +192,13 @@
   let observaciones = "";
   let estadoCultor: EstadoCultor = "activo";
 
-  $: municipiosDelEstado =
-    ubicacionesMock.find((ubicacion) => ubicacion.estado === estadoSeleccionado)?.municipios ?? [];
-  $: parroquiasDelMunicipio =
-    municipiosDelEstado.find((municipio) => municipio.nombre === municipioSeleccionado)?.parroquias ?? [];
-  $: disciplinas = [...new Set(cultoresMock.flatMap((c) => c.disciplinas))].sort((a, b) =>
-    a.localeCompare(b, "es")
+  $: estadoActual = data.ubicaciones.find((estado) => estado.id === estadoSeleccionado);
+  $: municipiosDelEstado = estadoActual?.municipios ?? [];
+  $: municipioActual = municipiosDelEstado.find(
+    (municipio) => municipio.id === municipioSeleccionado
   );
-  $: municipios = [...new Set(cultoresMock.map((c) => c.municipio))].sort((a, b) =>
-    a.localeCompare(b, "es")
-  );
-  $: parroquias = [...new Set(cultoresMock.map((c) => c.parroquia))].sort((a, b) =>
-    a.localeCompare(b, "es")
-  );
+  $: parroquiasDelMunicipio = municipioActual?.parroquias ?? [];
+  $: disciplinas = data.disciplinas.map((disciplina) => disciplina.nombre);
 
   $: estadisticas = [
     { title: "Total cultores", number: "1,284", icon: UsersRound },
@@ -235,16 +215,37 @@
 
   let statusFilter: StatusFilter = "all";
   let disciplinaFilter = "";
+  let estadoFilter = "";
   let municipioFilter = "";
   let parroquiaFilter = "";
+
+  $: estadoFiltroActual = data.ubicaciones.find((estado) => estado.nombre === estadoFilter);
+  $: municipiosFiltro = estadoFiltroActual?.municipios ?? [];
+  $: municipioFiltroActual = municipiosFiltro.find(
+    (municipio) => municipio.nombre === municipioFilter
+  );
+  $: parroquiasFiltro = municipioFiltroActual?.parroquias ?? [];
 
   $: cultoresFiltrados = cultoresMock.filter(
     (cultor) =>
       (statusFilter === "all" || cultor.estadoCultor === statusFilter) &&
-      (!disciplinaFilter || cultor.disciplinas.includes(disciplinaFilter)) &&
+      (!disciplinaFilter ||
+        cultor.disciplinas.some(
+          (disciplina) => disciplina.toLowerCase() === disciplinaFilter.toLowerCase()
+        )) &&
+      (!estadoFilter || cultor.estado === estadoFilter) &&
       (!municipioFilter || cultor.municipio === municipioFilter) &&
       (!parroquiaFilter || cultor.parroquia === parroquiaFilter)
   );
+
+  function onEstadoFilterChange() {
+    municipioFilter = "";
+    parroquiaFilter = "";
+  }
+
+  function onMunicipioFilterChange() {
+    parroquiaFilter = "";
+  }
 
   function formatearCedula(tipoCedula: string, cedula: string) {
     return `${tipoCedula}-${cedula}`;
@@ -410,7 +411,10 @@
       formError = "La cédula debe contener solo dígitos.";
       return;
     }
-    if (!estadoSeleccionado || !municipioSeleccionado || !parroquiaSeleccionada) {
+    const estado = data.ubicaciones.find((item) => item.id === estadoSeleccionado);
+    const municipio = estado?.municipios.find((item) => item.id === municipioSeleccionado);
+    const parroquia = municipio?.parroquias.find((item) => item.id === parroquiaSeleccionada);
+    if (!estado || !municipio || !parroquia) {
       formError = "Seleccione estado, municipio y parroquia.";
       return;
     }
@@ -431,9 +435,9 @@
         sexo,
         fechaNacimiento,
         lugarNacimiento: lugarNacimiento.trim(),
-        estado: estadoSeleccionado,
-        municipio: municipioSeleccionado,
-        parroquia: parroquiaSeleccionada,
+        estado: estado.nombre,
+        municipio: municipio.nombre,
+        parroquia: parroquia.nombre,
         direccion: direccion.trim(),
         telefono: telefono.trim(),
         email: email.trim(),
@@ -532,13 +536,27 @@
       </select>
 
       <select
+        aria-label="Filtrar por estado"
+        class="field w-auto py-gutter-xs text-body-sm"
+        bind:value={estadoFilter}
+        on:change={onEstadoFilterChange}
+      >
+        <option value="">Todos los estados</option>
+        {#each data.ubicaciones as estado}
+          <option value={estado.nombre}>{estado.nombre}</option>
+        {/each}
+      </select>
+
+      <select
         aria-label="Filtrar por municipio"
         class="field w-auto py-gutter-xs text-body-sm"
         bind:value={municipioFilter}
+        on:change={onMunicipioFilterChange}
+        disabled={municipiosFiltro.length === 0}
       >
         <option value="">Todos los municipios</option>
-        {#each municipios as municipio}
-          <option value={municipio}>{municipio}</option>
+        {#each municipiosFiltro as municipio}
+          <option value={municipio.nombre}>{municipio.nombre}</option>
         {/each}
       </select>
 
@@ -546,10 +564,11 @@
         aria-label="Filtrar por parroquia"
         class="field w-auto py-gutter-xs text-body-sm"
         bind:value={parroquiaFilter}
+        disabled={parroquiasFiltro.length === 0}
       >
         <option value="">Todas las parroquias</option>
-        {#each parroquias as parroquia}
-          <option value={parroquia}>{parroquia}</option>
+        {#each parroquiasFiltro as parroquia}
+          <option value={parroquia.nombre}>{parroquia.nombre}</option>
         {/each}
       </select>
     </div>
@@ -673,8 +692,8 @@
                 required
               >
                 <option value="" disabled>Seleccione un estado</option>
-                {#each ubicacionesMock as ubicacion}
-                  <option value={ubicacion.estado}>{ubicacion.estado}</option>
+                {#each data.ubicaciones as ubicacion}
+                  <option value={ubicacion.id}>{ubicacion.nombre}</option>
                 {/each}
               </select>
             </div>
@@ -695,7 +714,7 @@
                 >
                   <option value="" disabled>Seleccione un municipio</option>
                   {#each municipiosDelEstado as municipio}
-                    <option value={municipio.nombre}>{municipio.nombre}</option>
+                    <option value={municipio.id}>{municipio.nombre}</option>
                   {/each}
                 </select>
               </div>
@@ -719,7 +738,7 @@
                 >
                   <option value="" disabled>Seleccione una parroquia</option>
                   {#each parroquiasDelMunicipio as parroquia}
-                    <option value={parroquia}>{parroquia}</option>
+                    <option value={parroquia.id}>{parroquia.nombre}</option>
                   {/each}
                 </select>
               </div>
