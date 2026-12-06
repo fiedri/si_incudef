@@ -8,7 +8,8 @@
 				"preview": "vite preview",
 				"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 				"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-				"db:init": "node scripts/init-db.mjs"
+				"db:init": "node scripts/init-db.mjs",
+				"verify:bitacora": "node scripts/verify-bitacora.mjs"
 		},
 		"devDependencies": {
 				"@sveltejs/adapter-auto": "2.0.0",

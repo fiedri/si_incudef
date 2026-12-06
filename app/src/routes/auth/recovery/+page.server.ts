@@ -14,6 +14,7 @@ import {
   getSecurityQuestionsByUsername,
   updatePassword,
 } from "$lib/server/db/repositories/users.repositories";
+import { registrarEvento } from "$lib/server/bitacora";
 
 const RECOVERY_COOKIE = "recovery";
 const NO_QUESTIONS_MESSAGE =
@@ -53,7 +54,8 @@ export const actions = {
     return { questions };
   },
 
-  verify: async ({ request, cookies }) => {
+  verify: async (event) => {
+    const { request, cookies } = event;
     const formData = await request.formData();
     const username = readUsername(formData);
 
@@ -82,6 +84,14 @@ export const actions = {
     );
 
     if (!results.every(Boolean)) {
+      await registrarEvento(event, {
+        usuarioId: null,
+        modulo: "auth",
+        accion: "recuperacion_fallida",
+        resultado: "fallo",
+        descripcion: `Intento de recuperación fallido para «${username}» (respuestas incorrectas)`,
+        metadata: { motivo: "respuestas_incorrectas" },
+      });
       return fail(401, { error: { message: WRONG_ANSWERS_MESSAGE } });
     }
 
@@ -97,7 +107,8 @@ export const actions = {
     return { success: true };
   },
 
-  reset: async ({ request, cookies }) => {
+  reset: async (event) => {
+    const { request, cookies } = event;
     const token = cookies.get(RECOVERY_COOKIE);
     const userId = token ? await verifyRecoveryToken(token) : null;
 
@@ -118,6 +129,13 @@ export const actions = {
     const passwordHash = await hashPassword(result.data["new-password"]);
     await updatePassword(Number(userId), passwordHash);
     cookies.delete(RECOVERY_COOKIE, { path: "/auth/recovery" });
+
+    await registrarEvento(event, {
+      usuarioId: Number(userId),
+      modulo: "auth",
+      accion: "password_recuperada",
+      descripcion: "Recuperó su contraseña mediante preguntas de seguridad",
+    });
 
     return { success: true };
   },

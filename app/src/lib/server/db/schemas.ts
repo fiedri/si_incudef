@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
 	check,
+	index,
 	integer,
 	primaryKey,
 	sqliteTable,
@@ -182,5 +183,37 @@ export const cultorAgrupacion = sqliteTable(
 	(t) => ({
 		pk: primaryKey({ columns: [t.idCultor, t.idAgrupacion] }),
 		rolCheck: check('cultor_agrupacion_rol_check', sql`${t.rol} in ('lider', 'miembro')`)
+	})
+);
+
+// Bitácora de auditoría: append-only. El nombre y rol del usuario se resuelven
+// con LEFT JOIN a `usuarios`; no se guardan como snapshot.
+export const bitacora = sqliteTable(
+	'bitacora',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		fechaHora: integer('fecha_hora').notNull().default(sql`(strftime('%s','now'))`),
+		usuarioId: integer('usuario_id').references(() => usuarios.id, {
+			onDelete: 'set null'
+		}),
+		modulo: text('modulo').notNull(),
+		accion: text('accion').notNull(),
+		descripcion: text('descripcion').notNull(),
+		entidad: text('entidad'),
+		entidadId: integer('entidad_id'),
+		resultado: text('resultado', { enum: ['exito', 'fallo'] })
+			.notNull()
+			.default('exito'),
+		metadata: text('metadata')
+	},
+	(t) => ({
+		resultadoCheck: check(
+			'bitacora_resultado_check',
+			sql`${t.resultado} in ('exito', 'fallo')`
+		),
+		fechaHoraIdx: index('bitacora_fecha_hora_idx').on(t.fechaHora),
+		usuarioIdIdx: index('bitacora_usuario_id_idx').on(t.usuarioId),
+		moduloAccionIdx: index('bitacora_modulo_accion_idx').on(t.modulo, t.accion),
+		entidadIdx: index('bitacora_entidad_idx').on(t.entidad, t.entidadId)
 	})
 );

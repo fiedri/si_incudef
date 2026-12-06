@@ -8,6 +8,7 @@ import {
   updatePassword,
   upsertSecurityAnswers,
 } from "$lib/server/db/repositories/users.repositories";
+import { registrarEvento } from "$lib/server/bitacora";
 export const load: PageServerLoad = async ({ locals }) => {
   if (!locals.user) {
     throw redirect(303, "/auth/login");
@@ -42,6 +43,12 @@ export const actions = {
 
     const passwordHash = await hashPassword(result.data["new-password"]);
     await updatePassword(user.id, passwordHash);
+
+    await registrarEvento(event, {
+      modulo: "auth",
+      accion: "password_cambiada",
+      descripcion: "Cambió su contraseña",
+    });
 
     const token = await generateToken({
       id: user.id,
@@ -105,6 +112,13 @@ export const actions = {
       })),
     );
     await upsertSecurityAnswers(user.id, answers);
+
+    await registrarEvento(event, {
+      modulo: "auth",
+      accion: "preguntas_actualizadas",
+      descripcion: "Actualizó sus preguntas de seguridad",
+      metadata: { cantidad: pairs.length },
+    });
 
     return {
       success: true,
