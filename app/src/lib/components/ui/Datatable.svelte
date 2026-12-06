@@ -11,10 +11,14 @@
   export let createLabel = "Nuevo registro";
   export let entityName = "registro";
   export let columnLabels: Record<string, string> = {};
-  export let columnFormatters: Record<string, (value: unknown) => string> = {};
+  export let columnFormatters: Record<
+    string,
+    (value: unknown, row: Record<string, unknown>) => string
+  > = {};
   export let keyField = "id";
   export let onCreate: () => void = () => {};
   export let onEdit: (row: Record<string, unknown>) => void = () => {};
+  export let onView: (row: Record<string, unknown>) => void = () => {};
   export let removeAction = "remove";
   export let onRemoveSuccess: () => void | Promise<void> = () => {};
   export let getRowActions: (row: Record<string, unknown>) => {
@@ -22,19 +26,50 @@
     remove?: boolean;
     reason?: string;
   } = () => ({});
+  export let showCreate = true;
+  export let showActions = true;
+  export let serverSide = false;
+  export let ajaxUrl = "";
+  export let filters: Record<string, string | number | null | undefined> = {};
+  export let pageLength = 10;
+  export let nonOrderableColumns: string[] = [];
+  export let initialOrder: [number, "asc" | "desc"] | null = null;
+
+  export function reload(resetPaging = true) {
+    if (dt && serverSide) {
+      dt.ajax.reload(null, resetPaging);
+    }
+  }
 
   const pencilIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/></svg>`;
   const trashIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`;
 
   let tableEl: HTMLTableElement;
   let removeForm: HTMLFormElement;
-  let dt: InstanceType<typeof DataTable> | null = null;
+  let dt: any = null;
   let pendingRemove: { id: unknown } | null = null;
   let lastElements: unknown;
+  let columns: string[] = [];
+  let lastFilterKey = JSON.stringify(filters ?? {});
 
-  $: columns = elements?.length
-    ? Object.keys(elements[0]).filter((column) => column !== keyField)
-    : [];
+  function resolveColumns(
+    labels: Record<string, string>,
+    idField: string,
+    items: Record<string, unknown>[]
+  ) {
+    const labelKeys = Object.keys(labels).filter((column) => column !== idField);
+    if (labelKeys.length) return labelKeys;
+    if (items?.length) {
+      return Object.keys(items[0]).filter((column) => column !== idField);
+    }
+    return [];
+  }
+
+  // Mantener las columnas estables evita que Svelte modifique <thead> cuando
+  // un filtro deja 0 filas, ya que DataTables reemplaza los nodos hijos de <tr>.
+  $: if (!dt && !columns.length) {
+    columns = resolveColumns(columnLabels, keyField, elements);
+  }
   $: rows = elements ?? [];
   $: labelFor = (column: string) => columnLabels[column] ?? column;
 
@@ -59,36 +94,44 @@
   }
 
   function buildColumns() {
-    return [
-      ...columns.map((column) => {
-        const formatter = columnFormatters[column];
-        if (!formatter) return { data: column };
-        return {
-          data: column,
-          render: (value: unknown, type: string) =>
-            type === "display" ? formatter(value) : value,
-        };
-      }),
-      {
+    const cols: any[] = columns.map((column) => {
+      const formatter = columnFormatters[column];
+      const base: any = { data: column, name: column };
+      if (nonOrderableColumns.includes(column)) {
+        base.orderable = false;
+      }
+      if (formatter) {
+        base.render = (value: unknown, type: string, row: Record<string, unknown>) =>
+          type === "display" ? formatter(value, row) : value;
+      }
+      return base;
+    });
+
+    if (showActions) {
+      cols.push({
         data: null,
+        name: "__actions",
         orderable: false,
         searchable: false,
         render: (_value: unknown, type: string, row: Record<string, unknown>) =>
           type === "display" ? actionsHtml(row) : "",
-      },
-    ] as any;
+      });
+    }
+
+    return cols;
   }
 
   function init() {
-    if (!tableEl || dt) return;
+    if (!tableEl || dt || !columns.length) return;
     if (!tableEl.id) {
       tableEl.id = `datatable-${Math.random().toString(36).slice(2)}`;
     }
 
-    dt = new DataTable(tableEl, {
-      data: rows,
+    lastFilterKey = JSON.stringify(filters ?? {});
+
+    const options: any = {
       columns: buildColumns(),
-      pageLength: 10,
+      pageLength,
       language: {
         search: "Buscar:",
         lengthMenu: "Mostrar _MENU_ registros",
@@ -100,18 +143,53 @@
           previous: "Anterior",
         },
         emptyTable: "No hay datos disponibles",
+        processing: "Cargando...",
       },
-    });
+    };
+
+    if (initialOrder) {
+      options.order = [initialOrder];
+    }
+
+    if (serverSide) {
+      options.serverSide = true;
+      options.processing = true;
+      options.ajax = {
+        url: ajaxUrl,
+        type: "GET",
+        data: (d: any) => {
+          const current = filters ?? {};
+          for (const [key, value] of Object.entries(current)) {
+            if (value !== "" && value !== null && value !== undefined) {
+              d[key] = value;
+            }
+          }
+          return d;
+        },
+      };
+    } else {
+      options.data = rows;
+    }
+
+    dt = new DataTable(tableEl, options);
     lastElements = elements;
   }
 
-  $: if (tableEl && !dt) {
+  $: if (tableEl && !dt && columns.length) {
     void tick().then(init);
   }
 
-  $: if (dt && elements !== lastElements) {
+  $: if (dt && !serverSide && elements !== lastElements) {
     lastElements = elements;
     dt.clear().rows.add(rows).draw(false);
+  }
+
+  $: if (dt && serverSide) {
+    const key = JSON.stringify(filters ?? {});
+    if (key !== lastFilterKey) {
+      lastFilterKey = key;
+      dt.ajax.reload(null, true);
+    }
   }
 
   onDestroy(() => {
@@ -124,9 +202,24 @@
       "button[data-action]"
     );
     if (!button || button.disabled) return;
-    const row = rows.find((item) => String(item[keyField]) === button.dataset.id);
+
+    let row: Record<string, unknown> | undefined;
+    if (dt) {
+      const tr = button.closest("tr");
+      if (tr) {
+        const rowApi = dt.row(tr);
+        if (rowApi && typeof rowApi.data === "function") {
+          row = rowApi.data() as Record<string, unknown> | undefined;
+        }
+      }
+    }
+
+    if (!row) {
+      row = rows.find((item) => String(item[keyField]) === button.dataset.id);
+    }
     if (!row) return;
 
+    if (button.dataset.action === "view") onView(row);
     if (button.dataset.action === "edit") onEdit(row);
     if (button.dataset.action === "remove") pendingRemove = { id: row[keyField] };
   }
@@ -147,10 +240,12 @@
     class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant px-gutter-md py-gutter-sm"
   >
     <span class="text-title-md text-on-surface">{title}</span>
-    <Button variant="primary" type="button" on:click={onCreate}>
-      <Plus size={16} />
-      {createLabel}
-    </Button>
+    {#if showCreate}
+      <Button variant="primary" type="button" on:click={onCreate}>
+        <Plus size={16} />
+        {createLabel}
+      </Button>
+    {/if}
   </div>
 
   <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
@@ -161,7 +256,9 @@
         {#each columns as column}
           <th>{labelFor(column)}</th>
         {/each}
-        <th>Acciones</th>
+        {#if showActions}
+          <th>Acciones</th>
+        {/if}
       </tr>
     </thead>
     <tbody></tbody>
@@ -175,7 +272,10 @@
   class="hidden"
   use:enhance={() => async ({ result, update }) => {
     await update({ invalidateAll: false });
-    if (result.type === "success") await onRemoveSuccess();
+    if (result.type === "success") {
+      if (serverSide) reload(true);
+      await onRemoveSuccess();
+    }
   }}
 >
   <input type="hidden" name={keyField} />
