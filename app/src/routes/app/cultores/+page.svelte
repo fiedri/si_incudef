@@ -2,6 +2,8 @@
   import StadisticCards from "$lib/components/ui/StadisticCards.svelte";
   import Datatable from "$lib/components/ui/Datatable.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import CultorDetalleModal from "$lib/components/cultores/CultorDetalleModal.svelte";
+  import AgregarDisciplinaInput from "$lib/components/disciplinas/AgregarDisciplinaInput.svelte";
   import { alert } from "$lib/stores/alert.store";
   import {
     UsersRound,
@@ -13,6 +15,12 @@
     X,
     AlertCircle,
   } from "lucide-svelte";
+  import { enhance } from "$app/forms";
+  import { invalidate } from "$app/navigation";
+  import type { SubmitFunction } from "@sveltejs/kit";
+  import { createCultorSchema } from "$lib/schemas/cultor";
+  import type { CreateCultorInput } from "$lib/schemas/cultor";
+  import type { CultorDetalle } from "$lib/types/cultor";
   import type { PageData } from "./$types";
 
   export let data: PageData;
@@ -20,155 +28,11 @@
   type EstadoCultor = "activo" | "inactivo" | "fallecido";
   type StatusFilter = "all" | EstadoCultor;
 
-  // Los datos mock respetan los campos de la tabla `cultor` y sus catálogos:
-  // la cédula guarda solo dígitos, la edad se deriva de fecha_nacimiento,
-  // y estado/municipio llegan por la parroquia (join).
-  type Cultor = {
-    id: number;
-    tipoCedula: "V" | "E";
-    cedula: string;
-    nombres: string;
-    apellidos: string;
-    sexo: "M" | "F";
-    fechaNacimiento: string;
-    estado: string;
-    municipio: string;
-    parroquia: string;
-    disciplinas: string[];
-    estadoCultor: EstadoCultor;
-    lugarNacimiento?: string;
-    direccion?: string;
-    telefono?: string;
-    email?: string;
-    carnetPatria?: string;
-    trayectoria?: string;
-    observaciones?: string;
-  };
+  let tabla: any;
 
-  let cultoresMock: Cultor[] = [
-    {
-      id: 1,
-      tipoCedula: "V",
-      cedula: "9842310",
-      nombres: "María C.",
-      apellidos: "Chirinos",
-      sexo: "F",
-      fechaNacimiento: "1962-05-14",
-      estado: "Falcón",
-      municipio: "Colina",
-      parroquia: "La Vela",
-      disciplinas: ["Artesanía"],
-      estadoCultor: "activo",
-    },
-    {
-      id: 2,
-      tipoCedula: "V",
-      cedula: "14205781",
-      nombres: "Jesús R.",
-      apellidos: "Revilla",
-      sexo: "M",
-      fechaNacimiento: "1978-03-02",
-      estado: "Falcón",
-      municipio: "Miranda",
-      parroquia: "San Antonio",
-      disciplinas: ["Música"],
-      estadoCultor: "activo",
-    },
-    {
-      id: 3,
-      tipoCedula: "V",
-      cedula: "18930114",
-      nombres: "Yuraima",
-      apellidos: "Lugo",
-      sexo: "F",
-      fechaNacimiento: "1990-08-20",
-      estado: "Falcón",
-      municipio: "Carirubana",
-      parroquia: "Punta Cardón",
-      disciplinas: ["Danza"],
-      estadoCultor: "activo",
-    },
-    {
-      id: 4,
-      tipoCedula: "V",
-      cedula: "7519640",
-      nombres: "Orlando",
-      apellidos: "Álvarez",
-      sexo: "M",
-      fechaNacimiento: "1955-06-03",
-      estado: "Falcón",
-      municipio: "Zamora",
-      parroquia: "Puerto Cumarebo",
-      disciplinas: ["Pintura"],
-      estadoCultor: "inactivo",
-    },
-    {
-      id: 5,
-      tipoCedula: "V",
-      cedula: "4102885",
-      nombres: "Eulalia",
-      apellidos: "Graterol",
-      sexo: "F",
-      fechaNacimiento: "1944-01-30",
-      estado: "Falcón",
-      municipio: "Miranda",
-      parroquia: "Santa Ana",
-      disciplinas: ["Literatura"],
-      estadoCultor: "fallecido",
-    },
-    {
-      id: 6,
-      tipoCedula: "V",
-      cedula: "11367902",
-      nombres: "Pedro M.",
-      apellidos: "Hernández",
-      sexo: "M",
-      fechaNacimiento: "1974-09-12",
-      estado: "Falcón",
-      municipio: "Silva",
-      parroquia: "San Antonio",
-      disciplinas: ["Teatro"],
-      estadoCultor: "activo",
-    },
-    {
-      id: 7,
-      tipoCedula: "V",
-      cedula: "20481556",
-      nombres: "Rosa E.",
-      apellidos: "Álvarez",
-      sexo: "F",
-      fechaNacimiento: "1981-04-18",
-      estado: "Falcón",
-      municipio: "Carirubana",
-      parroquia: "Santa Ana",
-      disciplinas: ["Artes Gráficas"],
-      estadoCultor: "inactivo",
-    },
-    {
-      id: 8,
-      tipoCedula: "V",
-      cedula: "6774128",
-      nombres: "Carmen L.",
-      apellidos: "Flores",
-      sexo: "F",
-      fechaNacimiento: "1947-07-07",
-      estado: "Falcón",
-      municipio: "Miranda",
-      parroquia: "Santa Ana",
-      disciplinas: ["Música"],
-      estadoCultor: "fallecido",
-    },
-  ];
-
-  let catalogoDisciplinas = [
-    "Artesanía",
-    "Artes Gráficas",
-    "Danza",
-    "Literatura",
-    "Música",
-    "Pintura",
-    "Teatro",
-  ];
+  let catalogoDisciplinas = data.disciplinas
+    .map((disciplina) => disciplina.nombre)
+    .sort((a, b) => a.localeCompare(b, "es"));
 
   let modalVisible = false;
   let formError = "";
@@ -192,89 +56,103 @@
   let observaciones = "";
   let estadoCultor: EstadoCultor = "activo";
 
+  let cultorDetalle: CultorDetalle | null = null;
+  let editingCultor: CultorDetalle | null = null;
+
+  $: isEditing = Boolean(editingCultor);
+
   $: estadoActual = data.ubicaciones.find((estado) => estado.id === estadoSeleccionado);
   $: municipiosDelEstado = estadoActual?.municipios ?? [];
   $: municipioActual = municipiosDelEstado.find(
     (municipio) => municipio.id === municipioSeleccionado
   );
   $: parroquiasDelMunicipio = municipioActual?.parroquias ?? [];
-  $: disciplinas = data.disciplinas.map((disciplina) => disciplina.nombre);
+  $: disciplinas = catalogoDisciplinas;
+
+  const numberFormat = new Intl.NumberFormat("es-VE");
 
   $: estadisticas = [
-    { title: "Total cultores", number: "1,284", icon: UsersRound },
-    { title: "Estatus activo", number: "1,142", icon: UserCheck },
-    { title: "Disciplinas artísticas", number: String(disciplinas.length), icon: Palette },
+    {
+      title: "Total cultores",
+      number: numberFormat.format(data.resumenCultores.total),
+      icon: UsersRound,
+    },
+    {
+      title: "Estatus activo",
+      number: numberFormat.format(data.resumenCultores.activos),
+      icon: UserCheck,
+    },
+    {
+      title: "Disciplinas artísticas",
+      number: numberFormat.format(disciplinas.length),
+      icon: Palette,
+    },
   ];
 
-  const statusTabs: { value: StatusFilter; label: string; count: string }[] = [
-    { value: "all", label: "Todos", count: "1,284" },
-    { value: "activo", label: "Activos", count: "1,142" },
-    { value: "inactivo", label: "Inactivos", count: "108" },
-    { value: "fallecido", label: "Fallecidos", count: "34" },
+  let statusTabs: { value: StatusFilter; label: string; count: string }[] = [];
+
+  $: statusTabs = [
+    {
+      value: "all",
+      label: "Todos",
+      count: numberFormat.format(data.resumenCultores.total),
+    },
+    {
+      value: "activo",
+      label: "Activos",
+      count: numberFormat.format(data.resumenCultores.activos),
+    },
+    {
+      value: "inactivo",
+      label: "Inactivos",
+      count: numberFormat.format(data.resumenCultores.inactivos),
+    },
+    {
+      value: "fallecido",
+      label: "Fallecidos",
+      count: numberFormat.format(data.resumenCultores.fallecidos),
+    },
   ];
 
   let statusFilter: StatusFilter = "all";
-  let disciplinaFilter = "";
-  let estadoFilter = "";
-  let municipioFilter = "";
-  let parroquiaFilter = "";
+  let disciplinaFilterId: number | "" = "";
+  let estadoFilterId: number | "" = "";
+  let municipioFilterId: number | "" = "";
+  let parroquiaFilterId: number | "" = "";
 
-  $: estadoFiltroActual = data.ubicaciones.find((estado) => estado.nombre === estadoFilter);
+  $: estadoFiltroActual = data.ubicaciones.find(
+    (estado) => estadoFilterId !== "" && estado.id === estadoFilterId
+  );
   $: municipiosFiltro = estadoFiltroActual?.municipios ?? [];
   $: municipioFiltroActual = municipiosFiltro.find(
-    (municipio) => municipio.nombre === municipioFilter
+    (municipio) => municipioFilterId !== "" && municipio.id === municipioFilterId
   );
   $: parroquiasFiltro = municipioFiltroActual?.parroquias ?? [];
 
-  $: cultoresFiltrados = cultoresMock.filter(
-    (cultor) =>
-      (statusFilter === "all" || cultor.estadoCultor === statusFilter) &&
-      (!disciplinaFilter ||
-        cultor.disciplinas.some(
-          (disciplina) => disciplina.toLowerCase() === disciplinaFilter.toLowerCase()
-        )) &&
-      (!estadoFilter || cultor.estado === estadoFilter) &&
-      (!municipioFilter || cultor.municipio === municipioFilter) &&
-      (!parroquiaFilter || cultor.parroquia === parroquiaFilter)
-  );
+  $: filtrosServidor = {
+    estadoCultor: statusFilter === "all" ? "" : statusFilter,
+    disciplinaId: disciplinaFilterId === "" ? "" : disciplinaFilterId,
+    estadoId: estadoFilterId === "" ? "" : estadoFilterId,
+    municipioId: municipioFilterId === "" ? "" : municipioFilterId,
+    parroquiaId: parroquiaFilterId === "" ? "" : parroquiaFilterId,
+  };
 
   function onEstadoFilterChange() {
-    municipioFilter = "";
-    parroquiaFilter = "";
+    municipioFilterId = "";
+    parroquiaFilterId = "";
   }
 
   function onMunicipioFilterChange() {
-    parroquiaFilter = "";
+    parroquiaFilterId = "";
   }
 
-  function formatearCedula(tipoCedula: string, cedula: string) {
-    return `${tipoCedula}-${cedula}`;
+  function openDetalle(row: Record<string, unknown>) {
+    cultorDetalle = (row.detalle as CultorDetalle | undefined) ?? null;
   }
 
-  function calcularEdad(fechaNacimiento: string) {
-    const nacimiento = new Date(`${fechaNacimiento}T00:00:00`);
-    const hoy = new Date();
-    let edad = hoy.getFullYear() - nacimiento.getFullYear();
-    const cumplioAnos =
-      hoy.getMonth() > nacimiento.getMonth() ||
-      (hoy.getMonth() === nacimiento.getMonth() && hoy.getDate() >= nacimiento.getDate());
-    if (!cumplioAnos) edad -= 1;
-    return edad;
+  function closeDetalle() {
+    cultorDetalle = null;
   }
-
-  // El componente Datatable deriva las columnas de las claves del primer objeto.
-  $: elements = cultoresFiltrados.map((cultor) => ({
-    id: cultor.id,
-    nombres: `${cultor.nombres} ${cultor.apellidos}`,
-    cedula: formatearCedula(cultor.tipoCedula, cultor.cedula),
-    sexo: cultor.sexo === "M" ? "Masculino" : "Femenino",
-    edad: calcularEdad(cultor.fechaNacimiento),
-    disciplina: cultor.disciplinas.join(", "),
-    estado: cultor.estado,
-    municipio: cultor.municipio,
-    parroquia: cultor.parroquia,
-    estatus: cultor.estadoCultor,
-  }));
 
   const columnLabels: Record<string, string> = {
     nombres: "Cultor",
@@ -308,9 +186,14 @@
     },
   };
 
-  const columnFormatters: Record<string, (value: unknown) => string> = {
-    nombres: (value) =>
-      `<span class="text-label-md font-label text-on-surface">${escapeHtml(value)}</span>`,
+  const eyeIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 opacity-60 transition-opacity group-hover:opacity-100"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`;
+
+  const columnFormatters: Record<
+    string,
+    (value: unknown, row: Record<string, unknown>) => string
+  > = {
+    nombres: (value, row) =>
+      `<button type="button" data-action="view" data-id="${escapeHtml(row.id)}" title="Ver información completa" class="group inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-left text-label-md font-label text-primary underline-offset-2 transition-colors duration-150 ease-state hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">${escapeHtml(value)}${eyeIcon}</button>`,
     cedula: (value) =>
       `<span class="font-mono text-body-md tabular-nums text-on-surface">${escapeHtml(value)}</span>`,
     disciplina: (value) =>
@@ -326,20 +209,6 @@
     },
   };
 
-  function getRowActions(row: Record<string, unknown>) {
-    if (row.estatus === "fallecido") {
-      return {
-        edit: false,
-        remove: false,
-        reason: "Un cultor fallecido solo permite consultar su historial",
-      };
-    }
-    return {
-      remove: false,
-      reason: "La eliminación no está disponible en la vista de demostración",
-    };
-  }
-
   function onEstadoChange() {
     municipioSeleccionado = "";
     parroquiaSeleccionada = "";
@@ -349,36 +218,134 @@
     parroquiaSeleccionada = "";
   }
 
-  function agregarDisciplina() {
-    const nombre = nuevaDisciplina.trim();
-    if (!nombre) {
-      formError = "Escriba el nombre de la disciplina a agregar.";
+  const handleCultorForm: SubmitFunction = ({ action, cancel }) => {
+    if (action.searchParams.has("/addDiscipline")) {
+      return async ({ result, update }) => {
+        if (result.type === "success") {
+          const payload = result.data as
+            | { disciplina?: { id: number; nombre: string } }
+            | undefined;
+
+          if (!payload?.disciplina) {
+            formError = "No se pudo agregar la disciplina.";
+            return;
+          }
+
+          const nombre = payload.disciplina.nombre;
+          catalogoDisciplinas = [...new Set([...catalogoDisciplinas, nombre])].sort((a, b) =>
+            a.localeCompare(b, "es")
+          );
+          disciplinasSeleccionadas = [...new Set([...disciplinasSeleccionadas, nombre])];
+          nuevaDisciplina = "";
+          formError = "";
+          return;
+        }
+
+        if (result.type === "failure") {
+          const payload = result.data as { error?: string } | undefined;
+          formError = payload?.error ?? "No se pudo agregar la disciplina.";
+          return;
+        }
+
+        await update();
+      };
+    }
+
+    const validacion = validarCultor();
+    if (!validacion.success) {
+      cancel();
+      formError = validacion.error;
       return;
     }
 
-    const existente = catalogoDisciplinas.find(
-      (disciplina) => disciplina.toLocaleLowerCase("es") === nombre.toLocaleLowerCase("es")
-    );
-    if (existente) {
-      formError = `La disciplina "${existente}" ya está en el catálogo.`;
-      return;
-    }
+    return async ({ result, update }) => {
+      if (result.type === "failure") {
+        const payload = result.data as { error?: string } | undefined;
+        formError = payload?.error ?? "No se pudo registrar el cultor.";
+        return;
+      }
 
-    catalogoDisciplinas = [...catalogoDisciplinas, nombre].sort((a, b) => a.localeCompare(b, "es"));
-    disciplinasSeleccionadas = [...disciplinasSeleccionadas, nombre];
-    nuevaDisciplina = "";
-    formError = "";
+      if (result.type === "success") {
+        const payload = result.data as
+          | {
+              cultor?: { nombres?: string; apellidos?: string };
+              notification?: string;
+            }
+          | undefined;
+        const nombreCompleto = [payload?.cultor?.nombres, payload?.cultor?.apellidos]
+          .filter((valor): valor is string => typeof valor === "string" && valor.length > 0)
+          .join(" ");
+
+        alert.show({
+          variant: "success",
+          message:
+            payload?.notification ??
+            (nombreCompleto
+              ? `${nombreCompleto} se registró correctamente.`
+              : "La operación se completó correctamente."),
+        });
+        formError = "";
+        closeModal();
+        await update({ invalidateAll: false });
+        await invalidate("app:cultores");
+        tabla?.reload();
+        return;
+      }
+
+      if (result.type === "error") {
+        formError = "No se pudo registrar el cultor. Intente nuevamente.";
+      }
+    };
+  };
+
+  function resolverUbicacion(parroquiaId: number) {
+    for (const estado of data.ubicaciones) {
+      for (const municipio of estado.municipios) {
+        const parroquia = municipio.parroquias.find((item) => item.id === parroquiaId);
+        if (parroquia) {
+          return {
+            estadoId: estado.id,
+            municipioId: municipio.id,
+            parroquiaId: parroquia.id,
+          };
+        }
+      }
+    }
+    return null;
   }
 
-  function onNuevaDisciplinaKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      agregarDisciplina();
-    }
+  function openEditModal(row: Record<string, unknown>) {
+    const cultor = row.detalle as CultorDetalle | undefined;
+    if (!cultor) return;
+
+    formError = "";
+    editingCultor = cultor;
+    tipoCedula = cultor.tipoCedula;
+    cedula = cultor.cedula;
+    nombres = cultor.nombres;
+    apellidos = cultor.apellidos;
+    sexo = cultor.sexo;
+    fechaNacimiento = cultor.fechaNacimiento;
+    lugarNacimiento = cultor.lugarNacimiento;
+    const ubicacion = resolverUbicacion(cultor.parroquiaId);
+    estadoSeleccionado = ubicacion?.estadoId ?? "";
+    municipioSeleccionado = ubicacion?.municipioId ?? "";
+    parroquiaSeleccionada = ubicacion?.parroquiaId ?? "";
+    direccion = cultor.direccion;
+    telefono = cultor.telefono;
+    email = cultor.email ?? "";
+    carnetPatria = cultor.carnetPatria ?? "";
+    disciplinasSeleccionadas = [...cultor.disciplinas];
+    nuevaDisciplina = "";
+    trayectoria = cultor.trayectoria;
+    observaciones = cultor.observaciones ?? "";
+    estadoCultor = cultor.estadoCultor;
+    modalVisible = true;
   }
 
   function openCreateModal() {
     formError = "";
+    editingCultor = null;
     tipoCedula = "V";
     cedula = "";
     nombres = "";
@@ -404,63 +371,46 @@
   function closeModal() {
     modalVisible = false;
     formError = "";
+    editingCultor = null;
   }
 
-  function guardarCultor() {
-    if (!/^\d+$/.test(cedula.trim())) {
-      formError = "La cédula debe contener solo dígitos.";
-      return;
-    }
+  function validarCultor():
+    | { success: true; data: CreateCultorInput }
+    | { success: false; error: string } {
     const estado = data.ubicaciones.find((item) => item.id === estadoSeleccionado);
     const municipio = estado?.municipios.find((item) => item.id === municipioSeleccionado);
     const parroquia = municipio?.parroquias.find((item) => item.id === parroquiaSeleccionada);
     if (!estado || !municipio || !parroquia) {
-      formError = "Seleccione estado, municipio y parroquia.";
-      return;
-    }
-    if (disciplinasSeleccionadas.length === 0) {
-      formError = "Selecciona al menos una disciplina.";
-      return;
+      return { success: false, error: "Seleccione estado, municipio y parroquia." };
     }
 
-    const id = Math.max(0, ...cultoresMock.map((cultor) => cultor.id)) + 1;
-    cultoresMock = [
-      ...cultoresMock,
-      {
-        id,
-        tipoCedula,
-        cedula: cedula.trim(),
-        nombres: nombres.trim(),
-        apellidos: apellidos.trim(),
-        sexo,
-        fechaNacimiento,
-        lugarNacimiento: lugarNacimiento.trim(),
-        estado: estado.nombre,
-        municipio: municipio.nombre,
-        parroquia: parroquia.nombre,
-        direccion: direccion.trim(),
-        telefono: telefono.trim(),
-        email: email.trim(),
-        carnetPatria: carnetPatria.trim(),
-        disciplinas: [...disciplinasSeleccionadas],
-        trayectoria: trayectoria.trim(),
-        observaciones: observaciones.trim(),
-        estadoCultor,
-      },
-    ];
-
-    alert.show({
-      variant: "success",
-      message: `${nombres.trim()} ${apellidos.trim()} se registró en la vista de demostración.`,
+    const result = createCultorSchema.safeParse({
+      tipoCedula,
+      cedula,
+      nombres,
+      apellidos,
+      sexo,
+      fechaNacimiento,
+      lugarNacimiento,
+      parroquia: parroquiaSeleccionada,
+      direccion,
+      telefono,
+      email,
+      carnetPatria,
+      trayectoria,
+      estadoCultor,
+      observaciones,
+      disciplinas: disciplinasSeleccionadas,
     });
-    closeModal();
-  }
 
-  function notifyDemo(action: string) {
-    alert.show({
-      variant: "info",
-      message: `${action}: interfaz de demostración sin backend conectado.`,
-    });
+    if (!result.success) {
+      return {
+        success: false,
+        error: result.error.issues[0]?.message ?? "Revise los datos del formulario.",
+      };
+    }
+
+    return { success: true, data: result.data };
   }
 
 </script>
@@ -476,15 +426,6 @@
       </p>
     </div>
     <div class="flex shrink-0 items-center gap-gutter-sm">
-      <Button
-        type="button"
-        variant="primary"
-        className="border border-outline bg-surface-container text-primary hover:bg-surface-container-low"
-        on:click={() => notifyDemo("Exportación PDF")}
-      >
-        <FileDown size={16} />
-        Exportar PDF
-      </Button>
       <Button type="button" variant="primary" on:click={openCreateModal}>
         Registrar Cultor
       </Button>
@@ -519,7 +460,7 @@
         {/each}
       </div>
       <p class="text-body-sm text-muted-foreground">
-        Atención Ciudadana • Índice de 1,284 registros
+        Atención Ciudadana • Índice de {numberFormat.format(data.resumenCultores.total)} registros
       </p>
     </div>
 
@@ -527,55 +468,59 @@
       <select
         aria-label="Filtrar por disciplina artística"
         class="field w-auto py-gutter-xs text-body-sm"
-        bind:value={disciplinaFilter}
+        bind:value={disciplinaFilterId}
       >
         <option value="">Todas las disciplinas</option>
-        {#each disciplinas as disciplina}
-          <option value={disciplina}>{disciplina}</option>
+        {#each data.disciplinas as disciplina}
+          <option value={disciplina.id}>{disciplina.nombre}</option>
         {/each}
       </select>
 
       <select
         aria-label="Filtrar por estado"
         class="field w-auto py-gutter-xs text-body-sm"
-        bind:value={estadoFilter}
+        bind:value={estadoFilterId}
         on:change={onEstadoFilterChange}
       >
         <option value="">Todos los estados</option>
         {#each data.ubicaciones as estado}
-          <option value={estado.nombre}>{estado.nombre}</option>
+          <option value={estado.id}>{estado.nombre}</option>
         {/each}
       </select>
 
       <select
         aria-label="Filtrar por municipio"
         class="field w-auto py-gutter-xs text-body-sm"
-        bind:value={municipioFilter}
+        bind:value={municipioFilterId}
         on:change={onMunicipioFilterChange}
         disabled={municipiosFiltro.length === 0}
       >
         <option value="">Todos los municipios</option>
         {#each municipiosFiltro as municipio}
-          <option value={municipio.nombre}>{municipio.nombre}</option>
+          <option value={municipio.id}>{municipio.nombre}</option>
         {/each}
       </select>
 
       <select
         aria-label="Filtrar por parroquia"
         class="field w-auto py-gutter-xs text-body-sm"
-        bind:value={parroquiaFilter}
+        bind:value={parroquiaFilterId}
         disabled={parroquiasFiltro.length === 0}
       >
         <option value="">Todas las parroquias</option>
         {#each parroquiasFiltro as parroquia}
-          <option value={parroquia.nombre}>{parroquia.nombre}</option>
+          <option value={parroquia.id}>{parroquia.nombre}</option>
         {/each}
       </select>
     </div>
   </div>
 
   <Datatable
-    {elements}
+    bind:this={tabla}
+    serverSide={true}
+    ajaxUrl="/app/cultores/datatable"
+    filters={filtrosServidor}
+    nonOrderableColumns={["disciplina"]}
     title="Directorio de cultores"
     entityName="cultor"
     createLabel="Registrar cultor"
@@ -583,29 +528,40 @@
     {columnLabels}
     {columnFormatters}
     onCreate={openCreateModal}
-    onEdit={(row) => notifyDemo(`Edición de ${String(row.nombres)}`)}
-    {getRowActions}
+    onEdit={openEditModal}
+    onView={openDetalle}
+    removeAction="remove"
+    onRemoveSuccess={() => invalidate("app:cultores")}
   />
 </section>
 
 {#if modalVisible}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/40">
     <form
+      method="POST"
+      action={isEditing ? "?/update" : "?/save"}
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-registrar-cultor"
       class="w-full max-w-2xl rounded-lg max-h-[90vh] bg-surface-container overflow-y-hidden flex flex-col shadow-lg border border-primary/30 relative text-left"
-      on:submit|preventDefault={guardarCultor}
+      use:enhance={handleCultorForm}
     >
+      <!-- Botón por defecto para que Enter en los campos no dispare "Agregar disciplina". -->
+      <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
+      {#if editingCultor}
+        <input type="hidden" name="id" value={editingCultor.id} />
+      {/if}
       <div
         class="px-gutter-xl pt-gutter-lg pb-gutter-md flex flex-row justify-between items-start gap-gutter-sm bg-surface-container-low border-b border-outline-variant"
       >
         <div>
           <h2 id="titulo-registrar-cultor" class="font-serif text-headline-md text-primary capitalize">
-            Registrar nuevo cultor
+            {isEditing ? "Editar cultor" : "Registrar nuevo cultor"}
           </h2>
           <p class="text-body-md text-muted-foreground">
-            Complete los datos del padrón. Los catálogos son de demostración.
+            {isEditing
+              ? "Actualice los datos del cultor y guarde los cambios."
+              : "Complete los datos del padrón. Los catálogos se cargan desde la base de datos."}
           </p>
         </div>
         <button type="button" aria-label="Cerrar modal" class="text-primary" on:click={closeModal}>
@@ -785,24 +741,10 @@
                 </label>
               {/each}
             </div>
-            <div class="flex flex-col gap-gutter-xs sm:flex-row sm:items-center">
-              <input
-                type="text"
-                aria-label="Nueva disciplina"
-                class="field w-full py-gutter-xs text-body-sm sm:w-auto sm:max-w-[14rem] sm:flex-1"
-                placeholder="Agregar disciplina"
-                bind:value={nuevaDisciplina}
-                on:keydown={onNuevaDisciplinaKeydown}
-              />
-              <Button
-                type="button"
-                variant="accent"
-                className="whitespace-nowrap"
-                on:click={agregarDisciplina}
-              >
-                Agregar
-              </Button>
-            </div>
+            <AgregarDisciplinaInput
+              bind:value={nuevaDisciplina}
+              on:invalid={(event) => (formError = event.detail)}
+            />
             <p class="text-body-sm text-muted-foreground">
               Seleccione una o varias disciplinas. Si no existe, agréguela y quedará seleccionada.
             </p>
@@ -827,10 +769,20 @@
 
           <div class="flex justify-end gap-gutter-sm">
             <Button variant="destructive" type="button" on:click={closeModal}>Cancelar</Button>
-            <Button type="submit">Guardar</Button>
+            <Button type="submit">{isEditing ? "Guardar cambios" : "Guardar"}</Button>
           </div>
         </div>
       </div>
     </form>
   </div>
+{/if}
+
+<svelte:window
+  on:keydown={(event) => {
+    if (event.key === "Escape" && cultorDetalle) closeDetalle();
+  }}
+/>
+
+{#if cultorDetalle}
+  <CultorDetalleModal cultor={cultorDetalle} onClose={closeDetalle} />
 {/if}
