@@ -2,6 +2,8 @@
   import StadisticCards from "$lib/components/ui/StadisticCards.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { goto } from "$app/navigation";
+  import type { PageData } from "./$types";
+  import type { EstadoCultor } from "$lib/types/cultor";
   import {
     Drama,
     UsersRound,
@@ -10,53 +12,59 @@
     Clipboard,
   } from "lucide-svelte";
 
-  type CultorReciente = {
-    nombre: string;
-    cedula: string;
-    disciplinas: string[];
-    fecha: string;
-    estado: "activo" | "inactivo";
+  export let data: PageData;
+
+  const numberFormat = new Intl.NumberFormat("es-VE");
+
+  const fechaFormat = new Intl.DateTimeFormat("es-VE", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
+  const actualizadoFormat = new Intl.DateTimeFormat("es-VE", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const estadoInfo: Record<EstadoCultor, { label: string; classes: string }> = {
+    activo: { label: "Activo", classes: "bg-success/10 text-success" },
+    inactivo: { label: "Inactivo", classes: "bg-warning/10 text-warning" },
+    fallecido: {
+      label: "Fallecido",
+      classes: "bg-on-surface-variant/10 text-on-surface-variant",
+    },
   };
 
-  // Panel de demostración: ningún dato consulta la base de datos todavía.
-  const estadisticas = [
-    { title: "Cultores registrados", number: "1,284", icon: Drama },
-    { title: "Agrupaciones activas", number: "51", icon: UsersRound },
-    { title: "Disciplinas artísticas", number: "7", icon: Palette },
-    { title: "Usuarios activos", number: "24", icon: UserCheck },
-  ];
-
-  const cultoresRecientes: CultorReciente[] = [
+  $: estadisticas = [
     {
-      nombre: "María Elena Rodríguez",
-      cedula: "18.462.903",
-      disciplinas: ["Música", "Teatro"],
-      fecha: "24 nov 2026",
-      estado: "activo",
+      title: "Cultores registrados",
+      number: numberFormat.format(data.estadisticas.cultores),
+      icon: Drama,
     },
     {
-      nombre: "José Alejandro Hernández",
-      cedula: "9.874.512",
-      disciplinas: ["Artesanía"],
-      fecha: "12 oct 2026",
-      estado: "activo",
+      title: "Agrupaciones registradas",
+      number: numberFormat.format(data.estadisticas.agrupaciones),
+      icon: UsersRound,
     },
     {
-      nombre: "Carmen Rosa Martínez",
-      cedula: "22.138.476",
-      disciplinas: ["Danza", "Literatura"],
-      fecha: "03 sep 2026",
-      estado: "inactivo",
+      title: "Disciplinas artísticas",
+      number: numberFormat.format(data.estadisticas.disciplinas),
+      icon: Palette,
+    },
+    {
+      title: "Usuarios activos",
+      number: numberFormat.format(data.estadisticas.usuariosActivos),
+      icon: UserCheck,
     },
   ];
 
-  const disciplinasDestacadas = [
-    { nombre: "Música", total: 348, porcentaje: 28 },
-    { nombre: "Danza", total: 236, porcentaje: 19 },
-    { nombre: "Artesanía", total: 199, porcentaje: 16 },
-    { nombre: "Teatro", total: 154, porcentaje: 12 },
-    { nombre: "Literatura", total: 128, porcentaje: 10 },
-  ];
+  function formatearFecha(segundos: number) {
+    return fechaFormat.format(new Date(segundos * 1000));
+  }
 
   function iniciales(nombre: string) {
     return nombre
@@ -80,13 +88,10 @@
       </p>
     </div>
     <div class="flex items-center gap-gutter-sm">
-      <span
-        class="rounded-full border border-primary/20 bg-primary-container px-gutter-sm py-0.5 text-label-sm font-label text-primary"
-      >
-        Datos de demostración
-      </span>
       <span class="text-body-sm text-muted-foreground"
-        >Actualizado: 29 nov 2026</span
+        >Actualizado: {actualizadoFormat.format(
+          new Date(data.actualizado * 1000),
+        )}</span
       >
     </div>
   </div>
@@ -123,21 +128,24 @@
         </div>
 
         <ul class="mt-3 flex flex-col">
-          {#each cultoresRecientes as cultor}
+          {#each data.recientes as cultor}
             <li
               class="flex flex-wrap items-center gap-gutter-md border-b border-outline-variant/70 py-3 last:border-0"
             >
               <div
                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-label-md font-bold text-primary"
               >
-                {iniciales(cultor.nombre)}
+                {iniciales(`${cultor.nombres} ${cultor.apellidos}`)}
               </div>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-label-md font-label text-on-surface">
-                  {cultor.nombre}
+                  {cultor.nombres}
+                  {cultor.apellidos}
                 </p>
                 <p class="text-body-sm text-muted-foreground">
-                  C.I. {cultor.cedula} · {cultor.fecha}
+                  C.I. {cultor.tipoCedula}-{cultor.cedula} · {formatearFecha(
+                    cultor.createdAt,
+                  )}
                 </p>
               </div>
               <div class="flex flex-wrap justify-end gap-1">
@@ -150,13 +158,16 @@
                 {/each}
               </div>
               <span
-                class="rounded-full px-2 py-0.5 text-label-sm font-label {cultor.estado ===
-                'activo'
-                  ? 'bg-success/10 text-success'
-                  : 'bg-warning/10 text-warning'}"
+                class="rounded-full px-2 py-0.5 text-label-sm font-label {estadoInfo[
+                  cultor.estadoCultor
+                ].classes}"
               >
-                {cultor.estado === "activo" ? "Activo" : "Inactivo"}
+                {estadoInfo[cultor.estadoCultor].label}
               </span>
+            </li>
+          {:else}
+            <li class="py-3 text-body-sm text-muted-foreground">
+              No hay cultores registrados en los últimos 3 meses.
             </li>
           {/each}
         </ul>
@@ -215,12 +226,12 @@
         </p>
 
         <div class="mt-4 flex flex-1 flex-col justify-between gap-gutter-md">
-          {#each disciplinasDestacadas as disciplina}
+          {#each data.destacadas as disciplina}
             <div>
               <div class="flex items-center justify-between text-body-sm">
                 <span class="text-on-surface">{disciplina.nombre}</span>
                 <span class="tabular-nums text-muted-foreground"
-                  >{disciplina.total}</span
+                  >{numberFormat.format(disciplina.total)}</span
                 >
               </div>
               <div
@@ -232,6 +243,10 @@
                 ></div>
               </div>
             </div>
+          {:else}
+            <p class="text-body-sm text-muted-foreground">
+              Aún no hay disciplinas con cultores registrados.
+            </p>
           {/each}
         </div>
       </article>
