@@ -1,7 +1,16 @@
 import { db as defaultDb } from "..";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import * as schema from "../schemas";
 import type { role } from "$lib/server/auth/guards";
+
+function escapeLike(value: string) {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+function likeContains(column: unknown, value: string) {
+  const pattern = `%${escapeLike(value)}%`;
+  return sql`${column} like ${pattern} escape '\\'`;
+}
 
 export async function findUserByUsername(username: string, db = defaultDb) {
   const [user] = await db
@@ -48,6 +57,103 @@ export async function getAllUsers(db = defaultDb) {
       Estado: schema.usuarios.estado,
     })
     .from(schema.usuarios);
+}
+
+export type ListarUsuariosPaginadoParams = {
+  q?: string;
+  sort?: string;
+  dir?: "asc" | "desc";
+  start?: number;
+  length?: number;
+};
+
+export async function listarUsuariosPaginado(
+  {
+    q = "",
+    sort = "usuario",
+    dir = "asc",
+    start = 0,
+    length = 10,
+  }: ListarUsuariosPaginadoParams = {},
+  db = defaultDb,
+) {
+  const condiciones = [];
+  const termino = q.trim();
+
+  if (termino) {
+    condiciones.push(
+      or(
+        likeContains(schema.usuarios.username, termino),
+        likeContains(schema.usuarios.rol, termino),
+      ),
+    );
+  }
+
+  const where = condiciones.length > 0 ? and(...condiciones) : undefined;
+
+  const [totalRow] = await db
+    .select({ total: sql<number>`count(*)` })
+    .from(schema.usuarios);
+
+  const [filteredRow] = await db
+    .select({ filtered: sql<number>`count(*)` })
+    .from(schema.usuarios)
+    .where(where);
+
+  const total = Number(totalRow?.total ?? 0);
+  const filtered = Number(filteredRow?.filtered ?? 0);
+
+  const dirFn = dir === "desc" ? desc : asc;
+  let orderBy;
+  switch (sort) {
+    case "rol":
+      orderBy = [dirFn(schema.usuarios.rol), asc(schema.usuarios.username), asc(schema.usuarios.id)];
+      break;
+    case "estado":
+      orderBy = [dirFn(schema.usuarios.estado), asc(schema.usuarios.username), asc(schema.usuarios.id)];
+      break;
+    case "usuario":
+    default:
+      orderBy = [dirFn(schema.usuarios.username), dirFn(schema.usuarios.id)];
+      break;
+  }
+
+  const filas = await db
+    .select({
+      id: schema.usuarios.id,
+      username: schema.usuarios.username,
+      rol: schema.usuarios.rol,
+      estado: schema.usuarios.estado,
+    })
+    .from(schema.usuarios)
+    .where(where)
+    .orderBy(...orderBy)
+    .limit(length)
+    .offset(start);
+
+  return { total, filtered, rows: filas };
+}
+
+export async function obtenerResumenUsuarios(db = defaultDb) {
+  const [fila] = await db
+    .select({
+      total: sql<number>`count(*)`,
+      administradores: sql<number>`coalesce(sum(case when ${schema.usuarios.rol} = 'administrador' then 1 else 0 end), 0)`,
+      operadores: sql<number>`coalesce(sum(case when ${schema.usuarios.rol} = 'operador' then 1 else 0 end), 0)`,
+      administradoresActivos: sql<number>`coalesce(sum(case when ${schema.usuarios.rol} = 'administrador' and ${schema.usuarios.estado} = 1 then 1 else 0 end), 0)`,
+      activos: sql<number>`coalesce(sum(case when ${schema.usuarios.estado} = 1 then 1 else 0 end), 0)`,
+      inactivos: sql<number>`coalesce(sum(case when ${schema.usuarios.estado} = 0 then 1 else 0 end), 0)`,
+    })
+    .from(schema.usuarios);
+
+  return {
+    total: Number(fila?.total ?? 0),
+    administradores: Number(fila?.administradores ?? 0),
+    operadores: Number(fila?.operadores ?? 0),
+    administradoresActivos: Number(fila?.administradoresActivos ?? 0),
+    activos: Number(fila?.activos ?? 0),
+    inactivos: Number(fila?.inactivos ?? 0),
+  };
 }
 
 export async function updateUser(

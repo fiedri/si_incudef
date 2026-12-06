@@ -10,9 +10,10 @@ import {
   deleteUserById,
   findUserById,
   findUserByUsername,
-  getAllUsers,
+  obtenerResumenUsuarios,
   updateUser,
 } from "$lib/server/db/repositories/users.repositories";
+import { registrarEvento } from "$lib/server/bitacora";
 
 const idSchema = z.coerce.number().int().positive();
 
@@ -44,7 +45,17 @@ export const actions = {
     }
 
     const passwordHash = await hashPassword(password);
-    await createUser(username, passwordHash, role);
+    const [created] = await createUser(username, passwordHash, role);
+
+    await registrarEvento(event, {
+      modulo: "usuarios",
+      accion: "crear",
+      entidad: "usuario",
+      entidadId: created?.id ?? null,
+      descripcion: `Creó el usuario «${username}» con rol ${role}`,
+      metadata: { rol: role },
+    });
+
     return {
       success: true,
       username,
@@ -96,6 +107,20 @@ export const actions = {
       return fail(404, { error: { id: ["El usuario ya no existe"] } });
     }
 
+    await registrarEvento(event, {
+      modulo: "usuarios",
+      accion: "actualizar",
+      entidad: "usuario",
+      entidadId: id,
+      descripcion: `Actualizó el usuario «${updated.username}»`,
+      metadata: {
+        rolAnterior: target.rol,
+        rolNuevo: role,
+        estadoAnterior: target.estado,
+        estadoNuevo: isActive,
+      },
+    });
+
     return {
       success: true,
       username: updated.username,
@@ -135,6 +160,14 @@ export const actions = {
       return fail(404, { error: { id: ["El usuario ya no existe"] } });
     }
 
+    await registrarEvento(event, {
+      modulo: "usuarios",
+      accion: "eliminar",
+      entidad: "usuario",
+      entidadId: id,
+      descripcion: `Eliminó el usuario «${target.username}»`,
+    });
+
     return {
       success: true,
       notification: "Usuario eliminado correctamente.",
@@ -144,5 +177,5 @@ export const actions = {
 
 export const load: PageServerLoad = async ({ depends }) => {
   depends("app:users");
-  return { allUsers: await getAllUsers() };
+  return { resumenUsuarios: await obtenerResumenUsuarios() };
 };

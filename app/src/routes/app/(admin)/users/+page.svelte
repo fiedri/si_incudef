@@ -26,23 +26,20 @@
     estado: boolean;
   };
 
+  let tabla: any;
   let showPassword = false;
-  let filtro = "";
   let selectedRole: UserRole = "operador";
   let selectedEstado = true;
   let editingUser: EditingUser | null = null;
   let modalVisible = false;
 
   $: isEditing = Boolean(editingUser);
-  $: adminCount =
-    data.allUsers?.filter(
-      (user) => user.Role === "administrador" && user.Estado === true
-    ).length ?? 0;
+  $: adminCount = data.resumenUsuarios?.administradoresActivos ?? 0;
 
   function getRowActions(row: Record<string, unknown>) {
     const isSelf = Number(row.id) === Number(data.user.id);
     const isLastAdmin =
-      row.Role === "administrador" && row.Estado === true && adminCount <= 1;
+      row.rol === "administrador" && row.estado === true && adminCount <= 1;
     if (!isSelf && !isLastAdmin) return {};
 
     return {
@@ -73,9 +70,9 @@
   function openEditModal(row: Record<string, unknown>) {
     editingUser = {
       id: Number(row.id),
-      username: String(row["Nombre de usuario"]),
-      rol: row.Role as UserRole,
-      estado: Boolean(row.Estado),
+      username: String(row.usuario),
+      rol: row.rol as UserRole,
+      estado: Boolean(row.estado),
     };
     selectedRole = editingUser.rol;
     selectedEstado = editingUser.estado;
@@ -91,25 +88,20 @@
     showPassword = !showPassword;
   }
 
-  function buscarCultores(event: CustomEvent<string>) {
-    console.log("Buscando:", event.detail);
-  }
-
   $: estadisticas = [
     {
       title: "Total de usuarios",
-      number: data.allUsers?.length,
+      number: data.resumenUsuarios?.total ?? 0,
       icon: UserRound,
     },
     {
       title: "Administradores",
-      number: data.allUsers?.filter((item) => item.Role == "administrador")
-        .length,
+      number: data.resumenUsuarios?.administradores ?? 0,
       icon: ShieldUser,
     },
     {
       title: "Operadores",
-      number: data.allUsers?.filter((item) => item.Role == "operador").length,
+      number: data.resumenUsuarios?.operadores ?? 0,
       icon: UserRound,
     },
   ];
@@ -144,7 +136,7 @@
   }
 
   const columnFormatters: Record<string, (value: unknown) => string> = {
-    Estado: (value) => {
+    estado: (value) => {
       const active = Boolean(value);
       return `<span class="inline-flex items-center gap-gutter-xs text-label-md font-label ${active ? "text-success" : "text-error"}">
         <span class="h-2 w-2 rounded-full ${active ? "bg-success" : "bg-error"}"></span>
@@ -152,6 +144,11 @@
       </span>`;
     },
   };
+
+  async function onSaveSuccess() {
+    await invalidate("app:users");
+    tabla?.reload();
+  }
 </script>
 
 <section class="px-10 py-6 overflow-y-auto">
@@ -175,21 +172,23 @@
     {/each}
   </div>
   <Datatable
-    elements={data.allUsers}
+    bind:this={tabla}
+    serverSide={true}
+    ajaxUrl="/app/users/datatable"
     title="Usuarios registrados"
     entityName="usuario"
     createLabel="Agregar usuario"
     keyField="id"
     columnLabels={{
-      "Nombre de usuario": "Nombre de usuario",
-      Role: "Rol",
-      Estado: "Estado",
+      usuario: "Nombre de usuario",
+      rol: "Rol",
+      estado: "Estado",
     }}
     {columnFormatters}
     onCreate={openCreateModal}
     onEdit={openEditModal}
     removeAction="remove"
-    onRemoveSuccess={() => invalidate("app:users")}
+    onRemoveSuccess={onSaveSuccess}
     getRowActions={getRowActions}
   />
 </section>
@@ -205,7 +204,10 @@
       use:enhance={() =>
         async ({ result, update }) => {
           await update({ invalidateAll: false });
-          if (result.type === "success") await invalidate("app:users");
+          if (result.type === "success") {
+            await invalidate("app:users");
+            tabla?.reload();
+          }
         }}
     >
       {#if editingUser}
