@@ -1,142 +1,307 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import StadisticCards from "$lib/components/ui/StadisticCards.svelte";
   import Datatable from "$lib/components/ui/Datatable.svelte";
-  import { alert } from "$lib/stores/alert.store";
   import Button from "$lib/components/ui/Button.svelte";
+  import CultorDetalleModal from "$lib/components/cultores/CultorDetalleModal.svelte";
+  import AgregarDisciplinaInput from "$lib/components/disciplinas/AgregarDisciplinaInput.svelte";
+  import { alert } from "$lib/stores/alert.store";
   import {
     UsersRound,
-    ShieldCheck,
-    Users,
-    MapPin,
+    UserCheck,
     X,
-    Palette,
     AlertCircle,
+    Search,
+    UserPlus,
+    Trash2,
+    Eye,
   } from "lucide-svelte";
+  import type { CultorDetalle, EstadoCultor } from "$lib/types/cultor";
+  import { enhance } from "$app/forms";
+  import { invalidate } from "$app/navigation";
+  import type { SubmitFunction } from "@sveltejs/kit";
+  import type { PageData } from "./$types";
 
-  type Agrupacion = {
+  export let data: PageData;
+  export let form;
+
+  type AgrupacionMiembro = {
+    id: number;
+    tipoCedula: "V" | "E";
+    cedula: string;
+    nombres: string;
+    apellidos: string;
+    estadoCultor: EstadoCultor;
+    rol: "lider" | "miembro";
+  };
+
+  type AgrupacionDisciplina = { id: number; nombre: string };
+
+  type AgrupacionDetalle = {
     id: number;
     nombre: string;
     descripcion: string;
-    disciplina: string;
-    municipio: string;
+    miembros: AgrupacionMiembro[];
     integrantes: number;
-    estado: "activa" | "inactiva";
+    disciplinas: AgrupacionDisciplina[];
   };
 
-  // Datos de demostración: la vista no consulta la base de datos todavía.
-  let agrupacionesMock: Agrupacion[] = [
-    {
-      id: 1,
-      nombre: "Loceras de La Vela",
-      descripcion: "Preservación de la alfarería tradicional de la península de Paraguaná.",
-      disciplina: "Artesanía",
-      municipio: "Colina",
-      integrantes: 12,
-      estado: "activa",
-    },
-    {
-      id: 2,
-      nombre: "Tambor Coreano",
-      descripcion: "Práctica y difusión del tambor coreano como expresión cultural afrovenezolana.",
-      disciplina: "Música",
-      municipio: "Miranda",
-      integrantes: 18,
-      estado: "activa",
-    },
-    {
-      id: 3,
-      nombre: "Danzas Paraguaná",
-      descripcion: "Rescate de las danzas tradicionales del estado Falcón.",
-      disciplina: "Danza",
-      municipio: "Carirubana",
-      integrantes: 24,
-      estado: "activa",
-    },
-    {
-      id: 4,
-      nombre: "Ateneo de Coro",
-      descripcion: "Espacio de formación literaria y rescate de la memoria oral de la ciudad.",
-      disciplina: "Literatura",
-      municipio: "Miranda",
-      integrantes: 9,
-      estado: "inactiva",
-    },
-    {
-      id: 5,
-      nombre: "Grupo Teatral Lara",
-      descripcion: "Creación colectiva de obras de teatro comunitario.",
-      disciplina: "Teatro",
-      municipio: "Silva",
-      integrantes: 15,
-      estado: "activa",
-    },
-    {
-      id: 6,
-      nombre: "Taller Gráfico",
-      descripcion: "Producción de gráfica artesanal y serigrafía educativa.",
-      disciplina: "Artes Gráficas",
-      municipio: "Carirubana",
-      integrantes: 7,
-      estado: "inactiva",
-    },
-  ];
+  type CultorSeleccion = {
+    id: number;
+    tipoCedula: "V" | "E";
+    cedula: string;
+    nombres: string;
+    apellidos: string;
+    estadoCultor: EstadoCultor;
+    nombreCompleto?: string;
+    disciplinas?: string[];
+  };
 
-  const estadisticas = [
-    { title: "Total agrupaciones", number: "62", icon: UsersRound },
-    { title: "Agrupaciones activas", number: "51", icon: ShieldCheck },
-    { title: "Integrantes", number: "418", icon: Users },
-    { title: "Municipios", number: "6", icon: MapPin },
-  ];
+  type IntegranteDraft = AgrupacionMiembro;
 
-  $: disciplinas = [...new Set(agrupacionesMock.map((a) => a.disciplina))].sort((a, b) =>
-    a.localeCompare(b, "es")
-  );
+  let tabla: any;
 
-  // Catálogos de selección de demostración; aún no se consulta la base de datos.
-  const disciplinasMock = [
-    "Artesanía",
-    "Artes Gráficas",
-    "Danza",
-    "Literatura",
-    "Música",
-    "Pintura",
-    "Teatro",
-  ];
-  const municipiosMock = ["Carirubana", "Colina", "Miranda", "Silva", "Zamora"];
-
-  let disciplinaFilter = "";
-  let estadoFilter = "";
   let modalVisible = false;
-  let formError = "";
   let nombre = "";
   let descripcion = "";
-  let disciplinaSeleccionada = "";
-  let municipioSeleccionado = "";
-  let estado: Agrupacion["estado"] = "activa";
+  let disciplinasSeleccionadas: number[] = [];
+  let editingAgrupacion: AgrupacionDetalle | null = null;
+  let agrupacionDetalle: AgrupacionDetalle | null = null;
+  let agrupacionError = "";
+  let nuevaDisciplina = "";
 
-  $: agrupacionesFiltradas = agrupacionesMock.filter(
-    (agrupacion) =>
-      (!disciplinaFilter || agrupacion.disciplina === disciplinaFilter) &&
-      (!estadoFilter || agrupacion.estado === estadoFilter)
+  const handleAgrupacionForm: SubmitFunction = () => async ({
+    result,
+    update,
+  }) => {
+    if (result.type === "success") {
+      const payload = result.data as
+        | { disciplina?: { id: number; nombre: string }; intent?: string }
+        | undefined;
+
+      if (payload?.intent === "disciplina" && payload.disciplina) {
+        const nueva = payload.disciplina;
+        if (!disciplinasSeleccionadas.includes(nueva.id)) {
+          disciplinasSeleccionadas = [...disciplinasSeleccionadas, nueva.id];
+        }
+        nuevaDisciplina = "";
+        agrupacionError = "";
+      }
+    }
+
+    await update({ invalidateAll: false });
+  };
+
+  let integrantesModalVisible = false;
+  let integrantesTarget: { id: number; nombre: string } | null = null;
+  let integrantesDraft: IntegranteDraft[] = [];
+  let busquedaIntegrante = "";
+  let incluirInactivos = false;
+  let integrantesError = "";
+  let cultorDetalle: CultorDetalle | null = null;
+
+  let resultadosIntegrantes: CultorSeleccion[] = [];
+  let buscandoIntegrantes = false;
+  let busquedaIntegrantesError = "";
+  let busquedaTimer: ReturnType<typeof setTimeout> | undefined;
+  let busquedaSeq = 0;
+
+  onDestroy(() => {
+    if (busquedaTimer) clearTimeout(busquedaTimer);
+  });
+
+  $: isEditing = Boolean(editingAgrupacion);
+
+  $: resultadosDisponibles = resultadosIntegrantes.filter(
+    (cultor) => !integrantesDraft.some((miembro) => miembro.id === cultor.id)
   );
 
-  $: elements = agrupacionesFiltradas.map((agrupacion) => ({
-    id: agrupacion.id,
-    nombre: agrupacion.nombre,
-    descripcion: agrupacion.descripcion,
-    disciplina: agrupacion.disciplina,
-    municipio: agrupacion.municipio,
-    integrantes: agrupacion.integrantes,
-    estado: agrupacion.estado,
-  }));
+  function openIntegrantes(
+    id: number,
+    nombreAgrupacion: string,
+    miembros: AgrupacionMiembro[]
+  ) {
+    integrantesTarget = { id, nombre: nombreAgrupacion };
+    integrantesDraft = miembros.map((miembro) => ({ ...miembro }));
+    busquedaIntegrante = "";
+    incluirInactivos = false;
+    integrantesError = "";
+    resultadosIntegrantes = [];
+    busquedaIntegrantesError = "";
+    integrantesModalVisible = true;
+  }
+
+  function closeIntegrantes() {
+    integrantesModalVisible = false;
+    integrantesTarget = null;
+    integrantesDraft = [];
+    busquedaIntegrante = "";
+    incluirInactivos = false;
+    integrantesError = "";
+    resultadosIntegrantes = [];
+    busquedaIntegrantesError = "";
+    if (busquedaTimer) {
+      clearTimeout(busquedaTimer);
+      busquedaTimer = undefined;
+    }
+  }
+
+  function gestionarIntegrantesDetalle() {
+    if (!agrupacionDetalle) return;
+    const { id, nombre: nombreAgrupacion, miembros } = agrupacionDetalle;
+    closeDetalle();
+    openIntegrantes(id, nombreAgrupacion, miembros);
+  }
+
+  function agregarIntegrante(cultor: CultorSeleccion) {
+    if (integrantesDraft.some((miembro) => miembro.id === cultor.id)) return;
+    integrantesDraft = [
+      ...integrantesDraft,
+      {
+        id: cultor.id,
+        tipoCedula: cultor.tipoCedula,
+        cedula: cultor.cedula,
+        nombres: cultor.nombres,
+        apellidos: cultor.apellidos,
+        estadoCultor: cultor.estadoCultor,
+        rol: "miembro",
+      },
+    ];
+    busquedaIntegrante = "";
+    resultadosIntegrantes = [];
+    busquedaIntegrantesError = "";
+  }
+
+  function cambiarRol(id: number, rol: "lider" | "miembro") {
+    integrantesDraft = integrantesDraft.map((m) =>
+      m.id === id ? { ...m, rol } : m
+    );
+  }
+
+  function onRolSelect(id: number, event: Event) {
+    const target = event.currentTarget as HTMLSelectElement;
+    if (target.value === "lider" || target.value === "miembro") {
+      cambiarRol(id, target.value);
+    }
+  }
+
+  function quitarIntegrante(id: number) {
+    integrantesDraft = integrantesDraft.filter((m) => m.id !== id);
+  }
+
+  function programarBusquedaIntegrante(termino: string) {
+    busquedaIntegrante = termino;
+    if (busquedaTimer) clearTimeout(busquedaTimer);
+    const consulta = termino.trim();
+    if (!consulta) {
+      resultadosIntegrantes = [];
+      busquedaIntegrantesError = "";
+      buscandoIntegrantes = false;
+      busquedaSeq += 1;
+      return;
+    }
+    busquedaTimer = setTimeout(() => {
+      void buscarIntegrantes(consulta);
+    }, 300);
+  }
+
+  async function buscarIntegrantes(termino: string) {
+    const seq = ++busquedaSeq;
+    buscandoIntegrantes = true;
+    busquedaIntegrantesError = "";
+    try {
+      const url = new URL("/app/agrupaciones/cultores", window.location.origin);
+      url.searchParams.set("q", termino);
+      if (incluirInactivos) url.searchParams.set("incluirInactivos", "1");
+      const res = await fetch(url);
+      if (seq !== busquedaSeq) return;
+      if (!res.ok) {
+        resultadosIntegrantes = [];
+        busquedaIntegrantesError = "No se pudo buscar cultores. Intente nuevamente.";
+        return;
+      }
+      resultadosIntegrantes = (await res.json()) as CultorSeleccion[];
+    } catch {
+      if (seq === busquedaSeq) {
+        resultadosIntegrantes = [];
+        busquedaIntegrantesError = "No se pudo buscar cultores. Intente nuevamente.";
+      }
+    } finally {
+      if (seq === busquedaSeq) buscandoIntegrantes = false;
+    }
+  }
+
+  function onIncluirInactivosChange(event: Event) {
+    incluirInactivos = (event.currentTarget as HTMLInputElement).checked;
+    const consulta = busquedaIntegrante.trim();
+    if (consulta) {
+      void buscarIntegrantes(consulta);
+    }
+  }
+
+  $: miembrosJson = JSON.stringify(
+    integrantesDraft.map(({ id, rol }) => ({ idCultor: id, rol }))
+  );
+
+  let lastForm: unknown;
+  $: if (form && form !== lastForm) {
+    lastForm = form;
+    if (form.success) {
+      if (form.intent === "integrantes") {
+        closeIntegrantes();
+        if (form.notification) {
+          alert.show({ variant: "success", message: form.notification });
+        }
+        tabla?.reload();
+      } else if (form.intent === "agrupacion") {
+        closeModal();
+        if (form.notification) {
+          alert.show({ variant: "success", message: form.notification });
+        }
+        tabla?.reload();
+        if (form.created && form.agrupacion) {
+          openIntegrantes(form.agrupacion.id, form.agrupacion.nombre, []);
+        }
+      }
+      void invalidate("app:agrupaciones");
+    } else if (form.success === false) {
+      if (form.intent === "integrantes") {
+        integrantesError = form.error ?? "No se pudieron guardar los integrantes.";
+      } else if (form.intent === "agrupacion") {
+        agrupacionError = form.error ?? "No se pudo completar la operación.";
+      } else if (form.intent === "disciplina") {
+        agrupacionError = form.error ?? "No se pudo agregar la disciplina.";
+      }
+    }
+  }
+
+  const numberFormat = new Intl.NumberFormat("es-VE", {
+    maximumFractionDigits: 1,
+  });
+
+  $: estadisticas = [
+    {
+      title: "Total agrupaciones",
+      number: numberFormat.format(data.resumenAgrupaciones.total),
+      icon: UsersRound,
+    },
+    {
+      title: "Integrantes registrados",
+      number: numberFormat.format(data.resumenAgrupaciones.integrantes),
+      icon: UserCheck,
+    },
+  ];
+
+  let disciplinaFilterId: number | "" = "";
+
+  $: filtrosServidor = {
+    disciplinaId: disciplinaFilterId === "" ? "" : disciplinaFilterId,
+  };
 
   const columnLabels: Record<string, string> = {
     nombre: "Agrupación",
-    descripcion: "Descripción",
-    disciplina: "Disciplina",
-    municipio: "Municipio",
+    disciplinas: "Disciplinas",
     integrantes: "Integrantes",
-    estado: "Estatus",
   };
 
   function escapeHtml(value: unknown) {
@@ -145,84 +310,96 @@
     );
   }
 
-  function badge(label: string, classes: string) {
-    return `<span class="inline-flex items-center rounded-full border px-gutter-sm py-0.5 text-label-sm font-label ${classes}">${escapeHtml(label)}</span>`;
+  function badge(label: string) {
+    return `<span class="inline-flex items-center rounded-full border border-primary/20 bg-primary-container px-gutter-sm py-0.5 text-label-sm font-label text-primary">${escapeHtml(label)}</span>`;
   }
 
-  const columnFormatters: Record<string, (value: unknown) => string> = {
-    nombre: (value) =>
-      `<span class="text-label-md font-label text-on-surface">${escapeHtml(value)}</span>`,
-    descripcion: (value) =>
-      `<span class="text-body-sm text-on-surface-variant">${escapeHtml(value)}</span>`,
-    disciplina: (value) =>
-      badge(String(value), "border-primary/20 bg-primary-container text-primary"),
+  const eyeIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 opacity-60 transition-opacity group-hover:opacity-100"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`;
+
+  const columnFormatters: Record<
+    string,
+    (value: unknown, row: Record<string, unknown>) => string
+  > = {
+    nombre: (value, row) =>
+      `<button type="button" data-action="view" data-id="${escapeHtml(row.id)}" title="Ver información completa" class="group inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-left text-label-md font-label text-primary underline-offset-2 transition-colors duration-150 ease-state hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">${escapeHtml(value)}${eyeIcon}</button>`,
+    disciplinas: (value) => {
+      const texto = String(value ?? "").trim();
+      if (!texto) {
+        return `<span class="text-body-md text-muted-foreground">—</span>`;
+      }
+      return texto
+        .split(", ")
+        .filter(Boolean)
+        .map((nombre) => badge(nombre))
+        .join(" ");
+    },
     integrantes: (value) =>
       `<span class="text-body-md tabular-nums text-on-surface">${escapeHtml(value)}</span>`,
-    estado: (value) => {
-      const activa = value === "activa";
-      return `<span class="inline-flex items-center gap-gutter-xs text-label-md font-label ${activa ? "text-success" : "text-warning"}">
-        <span class="h-2 w-2 rounded-full ${activa ? "bg-success" : "bg-warning"}"></span>
-        ${activa ? "Activa" : "Inactiva"}
-      </span>`;
-    },
   };
 
-  function getRowActions() {
-    return {
-      remove: false,
-      reason: "La eliminación no está disponible en la vista de demostración",
-    };
-  }
-
   function openCreateModal() {
-    formError = "";
+    editingAgrupacion = null;
     nombre = "";
     descripcion = "";
-    disciplinaSeleccionada = "";
-    municipioSeleccionado = "";
-    estado = "activa";
+    disciplinasSeleccionadas = [];
+    nuevaDisciplina = "";
+    agrupacionError = "";
     modalVisible = true;
+  }
+
+  function openEditModal(row: Record<string, unknown>) {
+    const agrupacion = row.detalle as AgrupacionDetalle | undefined;
+    if (!agrupacion) return;
+
+    editingAgrupacion = agrupacion;
+    nombre = agrupacion.nombre;
+    descripcion = agrupacion.descripcion;
+    disciplinasSeleccionadas = agrupacion.disciplinas.map(
+      (disciplina) => disciplina.id
+    );
+    nuevaDisciplina = "";
+    agrupacionError = "";
+    modalVisible = true;
+  }
+
+  function openDetalle(row: Record<string, unknown>) {
+    agrupacionDetalle = (row.detalle as AgrupacionDetalle | undefined) ?? null;
   }
 
   function closeModal() {
     modalVisible = false;
-    formError = "";
+    editingAgrupacion = null;
+    nuevaDisciplina = "";
+    agrupacionError = "";
   }
 
-  function guardarAgrupacion() {
-    if (!nombre.trim() || !descripcion.trim()) {
-      formError = "Complete el nombre y la descripción de la agrupación.";
-      return;
+  function closeDetalle() {
+    agrupacionDetalle = null;
+  }
+
+  async function openCultorDetalle(id: number) {
+    try {
+      const res = await fetch(`/app/agrupaciones/cultores?id=${id}`);
+      if (!res.ok) {
+        alert.show({
+          variant: "error",
+          message: "No se pudo cargar la información del cultor.",
+        });
+        return;
+      }
+      const payload = (await res.json()) as { cultor?: CultorDetalle };
+      cultorDetalle = payload.cultor ?? null;
+    } catch {
+      alert.show({
+        variant: "error",
+        message: "No se pudo cargar la información del cultor.",
+      });
     }
-    const id = Math.max(0, ...agrupacionesMock.map((agrupacion) => agrupacion.id)) + 1;
-    agrupacionesMock = [
-      ...agrupacionesMock,
-      {
-        id,
-        nombre: nombre.trim(),
-        descripcion: descripcion.trim(),
-        disciplina: disciplinaSeleccionada,
-        municipio: municipioSeleccionado,
-        // Derivado de la BD (cultores vinculados); no se captura en el formulario.
-        integrantes: 0,
-        estado,
-      },
-    ];
-
-    alert.show({
-      variant: "success",
-      message: `${nombre.trim()} se registró en la vista de demostración.`,
-    });
-    closeModal();
   }
 
-  function notifyDemo(action: string) {
-    alert.show({
-      variant: "info",
-      message: `${action}: interfaz de demostración sin backend conectado.`,
-    });
+  function closeCultorDetalle() {
+    cultorDetalle = null;
   }
-
 </script>
 
 <section class="px-10 py-6 overflow-y-auto">
@@ -250,31 +427,32 @@
     {/each}
   </div>
 
-  <div class="mb-3 flex flex-wrap items-center gap-gutter-sm">
-    <select
-      aria-label="Filtrar por disciplina artística"
-      class="field w-auto py-gutter-xs text-body-sm"
-      bind:value={disciplinaFilter}
-    >
-      <option value="">Todas las disciplinas</option>
-      {#each disciplinas as disciplina}
-        <option value={disciplina}>{disciplina}</option>
-      {/each}
-    </select>
-
-    <select
-      aria-label="Filtrar por estatus"
-      class="field w-auto py-gutter-xs text-body-sm"
-      bind:value={estadoFilter}
-    >
-      <option value="">Todos los estatus</option>
-      <option value="activa">Activas</option>
-      <option value="inactiva">Inactivas</option>
-    </select>
+  <div class="mb-3 rounded-lg border border-outline-variant bg-surface-container p-gutter-md shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <select
+          aria-label="Filtrar por disciplina artística"
+          class="field w-auto py-gutter-xs text-body-sm"
+          bind:value={disciplinaFilterId}
+        >
+          <option value="">Todas las disciplinas</option>
+          {#each data.disciplinasDisponibles as disciplina}
+            <option value={disciplina.id}>{disciplina.nombre}</option>
+          {/each}
+        </select>
+      </div>
+      <p class="text-body-sm text-muted-foreground">
+        Atención Ciudadana • {numberFormat.format(data.resumenAgrupaciones.total)} agrupaciones y {numberFormat.format(data.resumenAgrupaciones.integrantes)} integrantes registrados
+      </p>
+    </div>
   </div>
 
   <Datatable
-    {elements}
+    bind:this={tabla}
+    serverSide={true}
+    ajaxUrl="/app/agrupaciones/datatable"
+    filters={filtrosServidor}
+    nonOrderableColumns={["disciplinas"]}
     title="Agrupaciones registradas"
     entityName="agrupación"
     createLabel="Registrar agrupación"
@@ -282,29 +460,38 @@
     {columnLabels}
     {columnFormatters}
     onCreate={openCreateModal}
-    onEdit={(row) => notifyDemo(`Edición de ${String(row.nombre)}`)}
-    {getRowActions}
+    onEdit={openEditModal}
+    onView={openDetalle}
+    removeAction="remove"
+    onRemoveSuccess={() => invalidate("app:agrupaciones")}
   />
 </section>
 
 {#if modalVisible}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/40">
     <form
+      method="POST"
+      action={isEditing ? "?/update" : "?/save"}
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-registrar-agrupacion"
       class="w-full max-w-xl rounded-lg max-h-[90vh] bg-surface-container overflow-y-hidden flex flex-col shadow-lg border border-primary/30 relative text-left"
-      on:submit|preventDefault={guardarAgrupacion}
+      use:enhance={handleAgrupacionForm}
     >
+      {#if editingAgrupacion}
+        <input type="hidden" name="id" value={editingAgrupacion.id} />
+      {/if}
       <div
         class="px-gutter-xl pt-gutter-lg pb-gutter-md flex flex-row justify-between items-start gap-gutter-sm bg-surface-container-low border-b border-outline-variant"
       >
         <div>
           <h2 id="titulo-registrar-agrupacion" class="font-serif text-headline-md text-primary capitalize">
-            Registrar nueva agrupación
+            {isEditing ? "Editar agrupación" : "Registrar nueva agrupación"}
           </h2>
           <p class="text-body-md text-muted-foreground">
-            Complete los datos de la agrupación cultural.
+            {isEditing
+              ? "Actualice los datos de la agrupación y guarde los cambios."
+              : "Complete el nombre y la descripción de la agrupación cultural."}
           </p>
         </div>
         <button type="button" aria-label="Cerrar modal" class="text-primary" on:click={closeModal}>
@@ -321,65 +508,435 @@
 
           <div>
             <label for="descripcion-agrupacion" class="block text-label-lg text-on-surface mb-gutter-xs">Descripción</label>
-            <textarea id="descripcion-agrupacion" name="descripcion" rows="3" class="field w-full" bind:value={descripcion} required></textarea>
+            <textarea id="descripcion-agrupacion" name="descripcion" rows="4" class="field w-full" bind:value={descripcion} required></textarea>
           </div>
 
-          <div class="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
-            <div>
-              <label for="disciplina-agrupacion" class="block text-label-lg text-on-surface mb-gutter-xs">Disciplina</label>
-              <div class="relative flex items-center w-full">
-                <span class="absolute left-3 flex items-center pointer-events-none text-muted-foreground">
-                  <Palette class="w-5 h-5" />
-                </span>
-                <select id="disciplina-agrupacion" name="disciplina" class="field pl-10 w-full" bind:value={disciplinaSeleccionada} required>
-                  <option value="" disabled>Seleccione una disciplina</option>
-                  {#each disciplinasMock as disciplina}
-                    <option value={disciplina}>{disciplina}</option>
-                  {/each}
-                </select>
+          <fieldset class="flex flex-col gap-gutter-sm rounded-md bg-surface-container-low/60 border border-outline-variant/60 p-3">
+            <legend class="px-1 text-label-sm font-medium text-primary">Disciplinas artísticas</legend>
+            {#if data.disciplinasDisponibles.length === 0}
+              <p class="text-body-sm text-muted-foreground">No hay disciplinas en el catálogo.</p>
+            {:else}
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {#each data.disciplinasDisponibles as disciplina}
+                  <label class="flex items-center gap-2 cursor-pointer text-body-md text-on-surface">
+                    <input type="checkbox" name="disciplinaIds" value={disciplina.id} bind:group={disciplinasSeleccionadas} />
+                    {disciplina.nombre}
+                  </label>
+                {/each}
               </div>
-            </div>
-            <div>
-              <label for="municipio-agrupacion" class="block text-label-lg text-on-surface mb-gutter-xs">Municipio</label>
-              <div class="relative flex items-center w-full">
-                <span class="absolute left-3 flex items-center pointer-events-none text-muted-foreground">
-                  <MapPin class="w-5 h-5" />
-                </span>
-                <select id="municipio-agrupacion" name="municipio" class="field pl-10 w-full" bind:value={municipioSeleccionado} required>
-                  <option value="" disabled>Seleccione un municipio</option>
-                  {#each municipiosMock as municipio}
-                    <option value={municipio}>{municipio}</option>
-                  {/each}
-                </select>
-              </div>
-            </div>
-          </div>
+            {/if}
+            <AgregarDisciplinaInput
+              bind:value={nuevaDisciplina}
+              on:invalid={(event) => (agrupacionError = event.detail)}
+            />
+            <p class="text-body-sm text-muted-foreground">
+              Seleccione una o varias disciplinas. Si no existe, agréguela y quedará seleccionada.
+            </p>
+          </fieldset>
 
-          <div>
-            <label for="estado-agrupacion" class="block text-label-lg text-on-surface mb-gutter-xs">Estatus</label>
-            <select id="estado-agrupacion" name="estado" class="field w-full" bind:value={estado}>
-              <option value="activa">Activa</option>
-              <option value="inactiva">Inactiva</option>
-            </select>
-          </div>
-
-          <p class="text-body-sm text-muted-foreground">
-            Los catálogos de disciplinas y municipios son datos de demostración.
-          </p>
-
-          {#if formError}
+          {#if agrupacionError}
             <div role="alert" class="bg-error/15 border border-error/40 p-3 text-error text-body-sm rounded-md flex items-start gap-2.5">
               <AlertCircle class="w-4 h-4 shrink-0 mt-0.5" />
-              <span class="font-medium">{formError}</span>
+              <span class="font-medium">{agrupacionError}</span>
             </div>
           {/if}
 
           <div class="flex justify-end gap-gutter-sm">
             <Button variant="destructive" type="button" on:click={closeModal}>Cancelar</Button>
-            <Button type="submit">Guardar</Button>
+            <Button type="submit">{isEditing ? "Guardar cambios" : "Guardar"}</Button>
           </div>
         </div>
       </div>
     </form>
   </div>
+{/if}
+
+<svelte:window
+  on:keydown={(event) => {
+    if (event.key !== "Escape") return;
+    if (cultorDetalle) {
+      closeCultorDetalle();
+      return;
+    }
+    if (integrantesModalVisible) {
+      closeIntegrantes();
+      return;
+    }
+    if (agrupacionDetalle) closeDetalle();
+  }}
+/>
+
+{#if agrupacionDetalle}
+  {@const detalle = agrupacionDetalle}
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"
+    role="presentation"
+    on:click|self={closeDetalle}
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="titulo-detalle-agrupacion"
+      class="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-primary/30 bg-surface-container text-left shadow-lg"
+    >
+      <div
+        class="flex items-start justify-between gap-gutter-sm border-b border-outline-variant bg-surface-container-low px-gutter-xl pb-gutter-md pt-gutter-lg"
+      >
+        <div class="flex items-center gap-gutter-md">
+          <span
+            class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-container text-primary"
+          >
+            <UsersRound class="h-7 w-7" />
+          </span>
+          <div>
+            <h2 id="titulo-detalle-agrupacion" class="font-serif text-headline-lg capitalize text-primary">
+              {detalle.nombre}
+            </h2>
+            <p class="text-body-lg text-muted-foreground">
+              {detalle.integrantes}
+              {detalle.integrantes === 1 ? "integrante registrado" : "integrantes registrados"} · Registro #{detalle.id}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-label="Cerrar detalle"
+          class="cursor-pointer text-primary"
+          on:click={closeDetalle}
+        >
+          <X />
+        </button>
+      </div>
+
+      <div class="overflow-y-auto">
+        <div class="flex flex-col gap-gutter-lg p-gutter-lg">
+          <section>
+            <h3
+              class="mb-gutter-md border-b border-outline-variant pb-2 text-label-lg font-label uppercase tracking-wide text-muted-foreground"
+            >
+              Descripción
+            </h3>
+            <p class="whitespace-pre-line text-body-lg leading-relaxed text-on-surface">
+              {detalle.descripcion}
+            </p>
+          </section>
+
+          <section>
+            <h3
+              class="mb-gutter-md border-b border-outline-variant pb-2 text-label-lg font-label uppercase tracking-wide text-muted-foreground"
+            >
+              Disciplinas
+            </h3>
+            {#if detalle.disciplinas.length === 0}
+              <p class="text-body-lg text-muted-foreground">Sin disciplinas registradas</p>
+            {:else}
+              <div class="flex flex-wrap gap-2">
+                {#each detalle.disciplinas as disciplina (disciplina.id)}
+                  <span
+                    class="inline-flex items-center rounded-full border border-primary/20 bg-primary-container px-gutter-sm py-0.5 text-label-sm font-label text-primary"
+                  >
+                    {disciplina.nombre}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+          </section>
+
+          <section>
+            <div
+              class="mb-gutter-md flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-2"
+            >
+              <h3
+                class="text-label-lg font-label uppercase tracking-wide text-muted-foreground"
+              >
+                Integrantes
+              </h3>
+              <Button type="button" variant="primary" on:click={gestionarIntegrantesDetalle}>
+                Gestionar integrantes
+              </Button>
+            </div>
+            {#if detalle.miembros.length === 0}
+              <p class="text-body-lg text-muted-foreground">Sin integrantes registrados</p>
+            {:else}
+              <ul class="flex flex-col gap-gutter-sm">
+                {#each detalle.miembros as miembro}
+                  <li
+                    class="flex items-center justify-between gap-gutter-sm rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm"
+                  >
+                    <div class="min-w-0">
+                      <button
+                        type="button"
+                        on:click={() => openCultorDetalle(miembro.id)}
+                        title="Ver información completa"
+                        class="group inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-left text-body-lg text-primary underline-offset-2 transition-colors duration-150 ease-state hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                      >
+                        {miembro.nombres} {miembro.apellidos}
+                        <Eye class="h-3.5 w-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" />
+                      </button>
+                      <p class="text-body-sm text-muted-foreground">
+                        {miembro.tipoCedula}-{miembro.cedula}
+                      </p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-gutter-xs">
+                      {#if miembro.estadoCultor === "fallecido"}
+                        <span
+                          class="inline-flex items-center rounded-full border border-error/20 bg-error/10 px-gutter-sm py-0.5 text-label-sm font-label text-error"
+                        >
+                          Fallecido
+                        </span>
+                      {:else if miembro.estadoCultor === "inactivo"}
+                        <span
+                          class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container px-gutter-sm py-0.5 text-label-sm font-label text-on-surface-variant"
+                        >
+                          Inactivo
+                        </span>
+                      {/if}
+                      <span
+                        class="inline-flex items-center rounded-full border px-gutter-sm py-0.5 text-label-sm font-label {miembro.rol === 'lider'
+                          ? 'border-primary/20 bg-primary-container text-primary'
+                          : 'border-outline-variant bg-surface-container text-on-surface-variant'}"
+                      >
+                        {miembro.rol === "lider" ? "Líder" : "Miembro"}
+                      </span>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if integrantesModalVisible && integrantesTarget}
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"
+    role="presentation"
+    on:click|self={closeIntegrantes}
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="titulo-gestionar-integrantes"
+      class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-primary/30 bg-surface-container text-left shadow-lg"
+    >
+      <div
+        class="flex items-start justify-between gap-gutter-sm border-b border-outline-variant bg-surface-container-low px-gutter-xl pb-gutter-md pt-gutter-lg"
+      >
+        <div>
+          <h2
+            id="titulo-gestionar-integrantes"
+            class="font-serif text-headline-md text-primary"
+          >
+            Integrantes de {integrantesTarget.nombre}
+          </h2>
+          <p class="text-body-md text-muted-foreground">
+            Busque cultores, defina su rol y guarde los cambios en una sola acción.
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Cerrar modal"
+          class="cursor-pointer text-primary"
+          on:click={closeIntegrantes}
+        >
+          <X />
+        </button>
+      </div>
+
+      <div class="overflow-y-auto">
+        <div class="flex flex-col gap-gutter-lg p-gutter-lg">
+          <section class="flex flex-col gap-gutter-sm">
+            <label
+              for="buscar-integrante"
+              class="block text-label-lg font-label text-on-surface"
+            >
+              Agregar integrante
+            </label>
+            <div class="relative">
+              <Search
+                class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                id="buscar-integrante"
+                type="text"
+                class="field w-full pl-10"
+                placeholder="Buscar por cédula o nombre..."
+                bind:value={busquedaIntegrante}
+                on:input={(event) =>
+                  programarBusquedaIntegrante(event.currentTarget.value)}
+              />
+            </div>
+            <label class="inline-flex items-center gap-2 text-body-sm text-on-surface-variant">
+              <input
+                type="checkbox"
+                checked={incluirInactivos}
+                on:change={onIncluirInactivosChange}
+              />
+              Incluir inactivos
+            </label>
+
+            {#if busquedaIntegrante.trim()}
+              <div
+                class="rounded-md border border-outline-variant bg-surface-container-low"
+              >
+                {#if buscandoIntegrantes}
+                  <p
+                    class="px-gutter-md py-gutter-sm text-body-sm text-muted-foreground"
+                    role="status"
+                  >
+                    Buscando cultores...
+                  </p>
+                {:else if busquedaIntegrantesError}
+                  <p
+                    class="px-gutter-md py-gutter-sm text-body-sm text-error"
+                    role="alert"
+                  >
+                    {busquedaIntegrantesError}
+                  </p>
+                {:else if resultadosDisponibles.length === 0}
+                  <p class="px-gutter-md py-gutter-sm text-body-sm text-muted-foreground">
+                    No se encontraron cultores.
+                  </p>
+                {:else}
+                  <ul class="divide-y divide-outline-variant">
+                    {#each resultadosDisponibles as cultor (cultor.id)}
+                      <li
+                        class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm"
+                      >
+                        <div class="min-w-0">
+                          <p class="text-body-md text-on-surface">
+                            {cultor.nombres} {cultor.apellidos}
+                          </p>
+                          <p class="text-body-sm text-muted-foreground">
+                            {cultor.tipoCedula}-{cultor.cedula}
+                          </p>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-gutter-xs">
+                          {#if cultor.estadoCultor === "inactivo"}
+                            <span
+                              class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container px-gutter-sm py-0.5 text-label-sm font-label text-on-surface-variant"
+                            >
+                              Inactivo
+                            </span>
+                          {/if}
+                          <button
+                            type="button"
+                            class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/20 bg-primary-container px-gutter-sm py-1 text-label-sm font-label text-primary transition-colors hover:bg-primary/10"
+                            on:click={() => agregarIntegrante(cultor)}
+                          >
+                            <UserPlus class="h-3.5 w-3.5" />
+                            Agregar
+                          </button>
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+            {/if}
+          </section>
+
+          <section>
+            <h3
+              class="mb-gutter-md border-b border-outline-variant pb-2 text-label-lg font-label uppercase tracking-wide text-muted-foreground"
+            >
+              Integrantes actuales
+            </h3>
+            {#if integrantesDraft.length === 0}
+              <p class="text-body-md text-muted-foreground">Sin integrantes.</p>
+            {:else}
+              <ul class="flex flex-col gap-gutter-sm">
+                {#each integrantesDraft as miembro (miembro.id)}
+                  <li
+                    class="flex flex-wrap items-center justify-between gap-gutter-sm rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm"
+                  >
+                    <div class="min-w-0">
+                      <button
+                        type="button"
+                        on:click={() => openCultorDetalle(miembro.id)}
+                        title="Ver información completa"
+                        class="group inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-left text-body-md text-primary underline-offset-2 transition-colors duration-150 ease-state hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                      >
+                        {miembro.nombres} {miembro.apellidos}
+                        <Eye class="h-3.5 w-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" />
+                      </button>
+                      <p class="text-body-sm text-muted-foreground">
+                        {miembro.tipoCedula}-{miembro.cedula}
+                      </p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-gutter-xs">
+                      {#if miembro.estadoCultor === "fallecido"}
+                        <span
+                          class="inline-flex items-center rounded-full border border-error/20 bg-error/10 px-gutter-sm py-0.5 text-label-sm font-label text-error"
+                        >
+                          Fallecido
+                        </span>
+                      {:else if miembro.estadoCultor === "inactivo"}
+                        <span
+                          class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container px-gutter-sm py-0.5 text-label-sm font-label text-on-surface-variant"
+                        >
+                          Inactivo
+                        </span>
+                      {/if}
+                      <select
+                        class="field py-1 text-body-sm"
+                        aria-label={`Rol de ${miembro.nombres} ${miembro.apellidos}`}
+                        value={miembro.rol}
+                        on:change={(e) => onRolSelect(miembro.id, e)}
+                      >
+                        <option value="lider">Líder</option>
+                        <option value="miembro">Miembro</option>
+                      </select>
+                      <button
+                        type="button"
+                        aria-label={`Quitar a ${miembro.nombres} ${miembro.apellidos}`}
+                        class="inline-flex cursor-pointer items-center justify-center rounded-md border border-error/20 bg-error/10 p-2 text-error transition-colors hover:bg-error/20"
+                        on:click={() => quitarIntegrante(miembro.id)}
+                      >
+                        <Trash2 class="h-4 w-4" />
+                      </button>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+
+          {#if integrantesError}
+            <div
+              role="alert"
+              class="flex items-start gap-2.5 rounded-md border border-error/40 bg-error/15 p-3 text-body-sm text-error"
+            >
+              <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+              <span class="font-medium">{integrantesError}</span>
+            </div>
+          {/if}
+
+          <form
+            method="POST"
+            action="?/saveIntegrantes"
+            use:enhance={() => async ({ update }) => {
+              await update({ invalidateAll: false });
+            }}
+          >
+            <input type="hidden" name="idAgrupacion" value={integrantesTarget.id} />
+            <input type="hidden" name="miembros" value={miembrosJson} />
+            <div class="flex justify-end gap-gutter-sm">
+              <Button variant="destructive" type="button" on:click={closeIntegrantes}>
+                Cancelar
+              </Button>
+              <Button type="submit">Guardar integrantes</Button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if cultorDetalle}
+  <CultorDetalleModal cultor={cultorDetalle} onClose={closeCultorDetalle} />
 {/if}

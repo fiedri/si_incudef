@@ -169,6 +169,21 @@ export const cultorDisciplina = sqliteTable(
 	})
 );
 
+export const agrupacionDisciplina = sqliteTable(
+	'agrupacion_disciplina',
+	{
+		idAgrupacion: integer('id_agrupacion')
+			.notNull()
+			.references(() => agrupaciones.id, { onDelete: 'cascade' }),
+		idDisciplina: integer('id_disciplina')
+			.notNull()
+			.references(() => disciplina.id, { onDelete: 'cascade' })
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.idAgrupacion, t.idDisciplina] })
+	})
+);
+
 export const cultorAgrupacion = sqliteTable(
 	'cultor_agrupacion',
 	{
