@@ -21,6 +21,7 @@
   import { invalidate } from "$app/navigation";
   import type { SubmitFunction } from "@sveltejs/kit";
   import type { PageData } from "./$types";
+  import { withSubmitting } from "$lib/utils/enhance";
 
   export let data: PageData;
   export let form;
@@ -69,6 +70,7 @@
   let agrupacionDetalle: AgrupacionDetalle | null = null;
   let agrupacionError = "";
   let nuevaDisciplina = "";
+  let submitting = false;
 
   const handleAgrupacionForm: SubmitFunction = () => async ({
     result,
@@ -92,12 +94,24 @@
     await update({ invalidateAll: false });
   };
 
+  const submitAgrupacion = withSubmitting(
+    (value) => (submitting = value),
+    handleAgrupacionForm,
+  );
+
   let integrantesModalVisible = false;
   let integrantesTarget: { id: number; nombre: string } | null = null;
   let integrantesDraft: IntegranteDraft[] = [];
   let busquedaIntegrante = "";
   let incluirInactivos = false;
   let integrantesError = "";
+  let integrantesSubmitting = false;
+  const submitIntegrantes = withSubmitting(
+    (value) => (integrantesSubmitting = value),
+    () => async ({ update }) => {
+      await update({ invalidateAll: false });
+    },
+  );
   let cultorDetalle: CultorDetalle | null = null;
 
   let resultadosIntegrantes: CultorSeleccion[] = [];
@@ -412,9 +426,6 @@
         Colectivos artísticos registrados en Incudef y su vínculo con los cultores.
       </p>
     </div>
-    <Button type="button" variant="primary" on:click={openCreateModal}>
-      Registrar agrupación
-    </Button>
   </div>
 
   <div class="my-3 mx-auto flex flex-row flex-wrap gap-10">
@@ -475,8 +486,9 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-registrar-agrupacion"
+      autocomplete="off"
       class="w-full max-w-xl rounded-lg max-h-[90vh] bg-surface-container overflow-y-hidden flex flex-col shadow-lg border border-primary/30 relative text-left"
-      use:enhance={handleAgrupacionForm}
+      use:enhance={submitAgrupacion}
     >
       {#if editingAgrupacion}
         <input type="hidden" name="id" value={editingAgrupacion.id} />
@@ -527,6 +539,7 @@
             {/if}
             <AgregarDisciplinaInput
               bind:value={nuevaDisciplina}
+              disabled={submitting}
               on:invalid={(event) => (agrupacionError = event.detail)}
             />
             <p class="text-body-sm text-muted-foreground">
@@ -543,7 +556,13 @@
 
           <div class="flex justify-end gap-gutter-sm">
             <Button variant="destructive" type="button" on:click={closeModal}>Cancelar</Button>
-            <Button type="submit">{isEditing ? "Guardar cambios" : "Guardar"}</Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting
+                ? "Guardando..."
+                : isEditing
+                  ? "Guardar cambios"
+                  : "Guardar"}
+            </Button>
           </div>
         </div>
       </div>
@@ -918,9 +937,8 @@
           <form
             method="POST"
             action="?/saveIntegrantes"
-            use:enhance={() => async ({ update }) => {
-              await update({ invalidateAll: false });
-            }}
+            autocomplete="off"
+            use:enhance={submitIntegrantes}
           >
             <input type="hidden" name="idAgrupacion" value={integrantesTarget.id} />
             <input type="hidden" name="miembros" value={miembrosJson} />
@@ -928,7 +946,9 @@
               <Button variant="destructive" type="button" on:click={closeIntegrantes}>
                 Cancelar
               </Button>
-              <Button type="submit">Guardar integrantes</Button>
+              <Button type="submit" disabled={integrantesSubmitting}>
+                {integrantesSubmitting ? "Guardando..." : "Guardar integrantes"}
+              </Button>
             </div>
           </form>
         </div>

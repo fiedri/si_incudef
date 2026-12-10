@@ -22,6 +22,7 @@
   import type { CreateCultorInput } from "$lib/schemas/cultor";
   import type { CultorDetalle } from "$lib/types/cultor";
   import type { PageData } from "./$types";
+  import { withSubmitting } from "$lib/utils/enhance";
 
   export let data: PageData;
 
@@ -298,6 +299,12 @@
     };
   };
 
+  let submitting = false;
+  const submitCultor = withSubmitting(
+    (value) => (submitting = value),
+    handleCultorForm,
+  );
+
   function resolverUbicacion(parroquiaId: number) {
     for (const estado of data.ubicaciones) {
       for (const municipio of estado.municipios) {
@@ -425,11 +432,6 @@
         Padrón único por cédula, disciplina artística, ubicación y estatus del cultor en Incudef.
       </p>
     </div>
-    <div class="flex shrink-0 items-center gap-gutter-sm">
-      <Button type="button" variant="primary" on:click={openCreateModal}>
-        Registrar Cultor
-      </Button>
-    </div>
   </div>
 
   <div class="my-3 mx-auto flex flex-row flex-wrap gap-10">
@@ -543,8 +545,9 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-registrar-cultor"
+      autocomplete="off"
       class="w-full max-w-2xl rounded-lg max-h-[90vh] bg-surface-container overflow-y-hidden flex flex-col shadow-lg border border-primary/30 relative text-left"
-      use:enhance={handleCultorForm}
+      use:enhance={submitCultor}
     >
       <!-- Botón por defecto para que Enter en los campos no dispare "Agregar disciplina". -->
       <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
@@ -743,6 +746,7 @@
             </div>
             <AgregarDisciplinaInput
               bind:value={nuevaDisciplina}
+              disabled={submitting}
               on:invalid={(event) => (formError = event.detail)}
             />
             <p class="text-body-sm text-muted-foreground">
@@ -769,7 +773,13 @@
 
           <div class="flex justify-end gap-gutter-sm">
             <Button variant="destructive" type="button" on:click={closeModal}>Cancelar</Button>
-            <Button type="submit">{isEditing ? "Guardar cambios" : "Guardar"}</Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting
+                ? "Guardando..."
+                : isEditing
+                  ? "Guardar cambios"
+                  : "Guardar"}
+            </Button>
           </div>
         </div>
       </div>

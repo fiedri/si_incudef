@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Actions, PageServerLoad } from "./$types";
 import { requireRole } from "$lib/server/auth/guards";
 import { createUserSchema, updateUserSchema } from "$lib/schemas/auth";
-import { hashPassword } from "$lib/server/auth/password";
+import { hashPassword, verifyPassword } from "$lib/server/auth/password";
 import {
   countAdmins,
   createUser,
@@ -39,6 +39,18 @@ export const actions = {
     const { username, password, role } = result.data;
     const existingUser = await findUserByUsername(username);
     if (existingUser) {
+      const mismoEnvio =
+        existingUser.rol === role &&
+        (await verifyPassword(password, existingUser.passwordHash));
+
+      if (mismoEnvio) {
+        return {
+          success: true,
+          username,
+          notification: `El usuario ${username} ya estaba creado.`,
+        };
+      }
+
       return fail(400, {
         error: { username: ["El nombre de usuario ya está en uso"] },
       });
@@ -102,6 +114,14 @@ export const actions = {
       });
     }
 
+    if (target.rol === role && target.estado === isActive) {
+      return {
+        success: true,
+        username: target.username,
+        notification: "Sin cambios: el usuario ya tenía ese rol y estado.",
+      };
+    }
+
     const [updated] = await updateUser(id, role, isActive);
     if (!updated) {
       return fail(404, { error: { id: ["El usuario ya no existe"] } });
@@ -143,7 +163,7 @@ export const actions = {
 
     const target = await findUserById(id);
     if (!target) {
-      return fail(404, { error: { id: ["El usuario ya no existe"] } });
+      return { success: true, notification: "El usuario ya no existía." };
     }
     if (
       target.rol === "administrador" &&

@@ -13,6 +13,7 @@
   import { enhance } from "$app/forms";
   import { goto } from "$app/navigation";
   import Button from "$lib/components/ui/Button.svelte";
+  import { withSubmitting } from "$lib/utils/enhance";
 
   type Question = { id: number; pregunta: string; placeholder: string };
   type RecoveryForm = {
@@ -30,6 +31,46 @@
   let confirmPassword = "";
   let showNewPassword = false;
   let showConfirmPassword = false;
+  let submitting = false;
+
+  const submitIdentify = withSubmitting(
+    (value) => (submitting = value),
+    () => async ({ result, update }) => {
+      await update({ reset: false, invalidateAll: false });
+
+      if (result.type === "success") {
+        const data = result.data;
+        if (data && Array.isArray(data.questions)) {
+          questions = data.questions;
+          stepCount = 2;
+        }
+      }
+    },
+  );
+
+  const submitVerify = withSubmitting(
+    (value) => (submitting = value),
+    () => async ({ result, update }) => {
+      await update({ reset: false, invalidateAll: false });
+
+      if (result.type === "success") {
+        stepCount = 3;
+      }
+    },
+  );
+
+  const submitReset = withSubmitting(
+    (value) => (submitting = value),
+    () => async ({ result, update }) => {
+      await update({ reset: false, invalidateAll: false });
+
+      if (result.type === "success") {
+        newPassword = "";
+        confirmPassword = "";
+        stepCount = 4;
+      }
+    },
+  );
 
   const steps: Record<number, { title: string; description: string }> = {
     1: {
@@ -98,19 +139,7 @@
           action="?/identify"
           autocomplete="off"
           class="flex flex-col gap-gutter-lg"
-          use:enhance={() => {
-            return async ({ result, update }) => {
-              await update({ reset: false, invalidateAll: false });
-
-              if (result.type === "success") {
-                const data = result.data;
-                if (data && Array.isArray(data.questions)) {
-                  questions = data.questions;
-                  stepCount = 2;
-                }
-              }
-            };
-          }}
+          use:enhance={submitIdentify}
         >
           <div>
             <label
@@ -155,7 +184,9 @@
           {/if}
 
           <div class="flex flex-row justify-end items-center">
-            <button type="submit" class="btn-primary">Continuar</button>
+            <button type="submit" class="btn-primary disabled:bg-muted-foreground" disabled={submitting}>
+              {submitting ? "Verificando..." : "Continuar"}
+            </button>
           </div>
         </form>
       {:else if stepCount === 2}
@@ -164,15 +195,7 @@
           action="?/verify"
           autocomplete="off"
           class="flex flex-col gap-gutter-lg"
-          use:enhance={() => {
-            return async ({ result, update }) => {
-              await update({ reset: false, invalidateAll: false });
-
-              if (result.type === "success") {
-                stepCount = 3;
-              }
-            };
-          }}
+          use:enhance={submitVerify}
         >
           <input type="hidden" name="username" value={username} />
 
@@ -238,8 +261,8 @@
             >
               Usar otro usuario
             </button>
-            <button type="submit" class="btn-primary">
-              Verificar respuestas
+            <button type="submit" class="btn-primary disabled:bg-muted-foreground" disabled={submitting}>
+              {submitting ? "Verificando..." : "Verificar respuestas"}
             </button>
           </div>
         </form>
@@ -249,17 +272,7 @@
           action="?/reset"
           autocomplete="off"
           class="flex flex-col gap-gutter-lg"
-          use:enhance={() => {
-            return async ({ result, update }) => {
-              await update({ reset: false, invalidateAll: false });
-
-              if (result.type === "success") {
-                newPassword = "";
-                confirmPassword = "";
-                stepCount = 4;
-              }
-            };
-          }}
+          use:enhance={submitReset}
         >
           <div class="flex flex-col gap-gutter-md">
             <div>
@@ -279,6 +292,7 @@
                   id="new-password"
                   name="new-password"
                   type={showNewPassword ? "text" : "password"}
+                  autocomplete="new-password"
                   class="field pl-10 pr-10 w-full"
                   placeholder="••••••••"
                   value={newPassword}
@@ -319,6 +333,7 @@
                   id="confirm-password"
                   name="confirm-password"
                   type={showConfirmPassword ? "text" : "password"}
+                  autocomplete="new-password"
                   class="field pl-10 pr-10 w-full"
                   placeholder="••••••••"
                   value={confirmPassword}
@@ -415,9 +430,9 @@
             <button
               type="submit"
               class="btn-primary disabled:bg-muted-foreground"
-              disabled={!isValidForm}
+              disabled={!isValidForm || submitting}
             >
-              Actualizar contraseña
+              {submitting ? "Actualizando..." : "Actualizar contraseña"}
             </button>
           </div>
         </form>

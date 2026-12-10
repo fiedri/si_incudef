@@ -44,11 +44,12 @@ export async function addDisciplineAction(event: RequestEvent) {
     );
 
     if (existente) {
-      return fail(400, {
-        success: false,
+      return {
+        success: true,
         intent: "disciplina",
-        error: `La disciplina "${existente.nombre}" ya está en el catálogo.`,
-      });
+        disciplina: { id: existente.id, nombre: existente.nombre },
+        notification: `La disciplina "${existente.nombre}" ya estaba en el catálogo.`,
+      };
     }
 
     const disciplina = await createDiscipline(nombre);

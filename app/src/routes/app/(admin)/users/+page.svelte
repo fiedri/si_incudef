@@ -14,6 +14,7 @@
     Lock,
   } from "lucide-svelte";
   import { alert } from "$lib/stores/alert.store.js";
+  import { withSubmitting } from "$lib/utils/enhance";
 
   export let data;
   export let form;
@@ -32,6 +33,18 @@
   let selectedEstado = true;
   let editingUser: EditingUser | null = null;
   let modalVisible = false;
+  let submitting = false;
+
+  const submitUser = withSubmitting(
+    (value) => (submitting = value),
+    () => async ({ result, update }) => {
+      await update({ invalidateAll: false });
+      if (result.type === "success") {
+        await invalidate("app:users");
+        tabla?.reload();
+      }
+    },
+  );
 
   $: isEditing = Boolean(editingUser);
   $: adminCount = data.resumenUsuarios?.administradoresActivos ?? 0;
@@ -200,15 +213,9 @@
     <form
       method="POST"
       action={isEditing ? "?/update" : "?/save"}
+      autocomplete="off"
       class="w-full max-w-lg rounded-lg max-h-[90vh] bg-surface-container overflow-y-hidden flex flex-col shadow-lg border border-primary/30 relative text-left"
-      use:enhance={() =>
-        async ({ result, update }) => {
-          await update({ invalidateAll: false });
-          if (result.type === "success") {
-            await invalidate("app:users");
-            tabla?.reload();
-          }
-        }}
+      use:enhance={submitUser}
     >
       {#if editingUser}
         <input type="hidden" name="id" value={editingUser.id} />
@@ -356,6 +363,7 @@
                   id="password"
                   name="password"
                   type={showPassword ? "text" : "password"}
+                  autocomplete="new-password"
                   class="field pl-10 pr-10"
                   placeholder="••••••••"
                   required
@@ -409,7 +417,9 @@
             <Button variant="destructive" type="button" on:click={closeModal}
               >Cancelar</Button
             >
-            <Button type="submit">Guardar</Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? "Guardando..." : "Guardar"}
+            </Button>
           </div>
         </div>
       </div>

@@ -202,6 +202,47 @@ export async function getAgrupacionResumenById(id: number, db = defaultDb) {
   return agrupacion ?? null;
 }
 
+export async function findAgrupacionByNombre(nombre: string, db = defaultDb) {
+  const [agrupacion] = await db
+    .select({
+      id: schema.agrupaciones.id,
+      nombre: schema.agrupaciones.nombre,
+      descripcion: schema.agrupaciones.descripcion,
+    })
+    .from(schema.agrupaciones)
+    .where(eq(schema.agrupaciones.nombre, nombre));
+
+  return agrupacion ?? null;
+}
+
+export async function getDisciplinasByAgrupacion(
+  idAgrupacion: number,
+  db = defaultDb,
+) {
+  return await db
+    .select({ id: schema.disciplina.id, nombre: schema.disciplina.nombre })
+    .from(schema.agrupacionDisciplina)
+    .innerJoin(
+      schema.disciplina,
+      eq(schema.disciplina.id, schema.agrupacionDisciplina.idDisciplina),
+    )
+    .where(eq(schema.agrupacionDisciplina.idAgrupacion, idAgrupacion))
+    .orderBy(schema.disciplina.nombre);
+}
+
+export async function getIntegrantesByAgrupacion(
+  idAgrupacion: number,
+  db = defaultDb,
+) {
+  return await db
+    .select({
+      idCultor: schema.cultorAgrupacion.idCultor,
+      rol: schema.cultorAgrupacion.rol,
+    })
+    .from(schema.cultorAgrupacion)
+    .where(eq(schema.cultorAgrupacion.idAgrupacion, idAgrupacion));
+}
+
 export async function deleteAgrupacionById(id: number, db = defaultDb) {
   return await db
     .delete(schema.agrupaciones)

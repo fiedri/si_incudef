@@ -5,6 +5,7 @@
   import Button from "./Button.svelte";
   import "datatables.net-dt/css/dataTables.dataTables.min.css";
   import DataTable from "datatables.net-dt";
+  import { withSubmitting } from "$lib/utils/enhance";
 
   export let elements: Record<string, unknown>[] = [];
   export let title = "";
@@ -48,6 +49,18 @@
   let removeForm: HTMLFormElement;
   let dt: any = null;
   let pendingRemove: { id: unknown } | null = null;
+  let removing = false;
+
+  const submitRemove = withSubmitting(
+    (value) => (removing = value),
+    () => async ({ result, update }) => {
+      await update({ invalidateAll: false });
+      if (result.type === "success") {
+        if (serverSide) reload(true);
+        await onRemoveSuccess();
+      }
+    },
+  );
   let lastElements: unknown;
   let columns: string[] = [];
   let lastFilterKey = JSON.stringify(filters ?? {});
@@ -225,7 +238,7 @@
   }
 
   function confirmRemove() {
-    if (!pendingRemove || !removeForm) return;
+    if (removing || !pendingRemove || !removeForm) return;
     const input = removeForm.elements.namedItem(keyField) as HTMLInputElement;
     input.value = String(pendingRemove.id);
     pendingRemove = null;
@@ -268,15 +281,10 @@
 <form
   method="POST"
   action={`?/${removeAction}`}
+  autocomplete="off"
   bind:this={removeForm}
   class="hidden"
-  use:enhance={() => async ({ result, update }) => {
-    await update({ invalidateAll: false });
-    if (result.type === "success") {
-      if (serverSide) reload(true);
-      await onRemoveSuccess();
-    }
-  }}
+  use:enhance={submitRemove}
 >
   <input type="hidden" name={keyField} />
 </form>
@@ -305,8 +313,8 @@
         >
           Cancelar
         </Button>
-        <Button type="button" variant="destructive" on:click={confirmRemove}>
-          Eliminar
+        <Button type="button" variant="destructive" on:click={confirmRemove} disabled={removing}>
+          {removing ? "Eliminando..." : "Eliminar"}
         </Button>
       </div>
     </div>

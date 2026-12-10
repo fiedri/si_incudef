@@ -1,8 +1,10 @@
 <script lang="ts">
   import { User, Lock, Eye, EyeOff } from "lucide-svelte";
-import { enhance } from "$app/forms";
+  import { enhance } from "$app/forms";
+  import { withSubmitting } from "$lib/utils/enhance";
   let showPassword = false;
-  let logging = false
+  let logging = false;
+  const submitLogin = withSubmitting((value) => (logging = value));
   export let form;
   function togglePassword() {
     showPassword = !showPassword;
@@ -12,15 +14,9 @@ import { enhance } from "$app/forms";
 <div class="flex flex-col items-center w-full">
   <form
     method="POST"
+    autocomplete="off"
     class="w-full max-w-xl rounded-lg border border-outline-variant bg-surface-container overflow-hidden flex flex-col shadow-[0_0_15px_rgba(0,0,0,0.15)] shadow-primary/30 border border-primary/30"
-    use:enhance={() => {
-		logging = true;
-
-		return async ({ update }) => {
-			await update();
-			logging = false;
-		};
-	}}
+    use:enhance={submitLogin}
   >
     <div
       class="px-gutter-xl pt-gutter-lg pb-gutter-md flex flex-col items-start gap-gutter-sm bg-surface-container-low border-b border-outline-variant"
@@ -52,7 +48,7 @@ import { enhance } from "$app/forms";
               id="username"
               name="username"
               type="text"
-              autocomplete="username"
+              autocomplete="off"
               class="field pl-10"
               placeholder="username"
               required
@@ -81,7 +77,7 @@ import { enhance } from "$app/forms";
               id="password"
               name="password"
               type={showPassword ? "text" : "password"}
-              autocomplete="current-password"
+              autocomplete="new-password"
               class="field pl-10 pr-10"
               placeholder="••••••••"
               required

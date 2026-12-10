@@ -6,7 +6,10 @@ import { addDisciplineAction } from "$lib/server/disciplinas";
 import {
   createAgrupacion,
   deleteAgrupacionById,
+  findAgrupacionByNombre,
   getAgrupacionResumenById,
+  getDisciplinasByAgrupacion,
+  getIntegrantesByAgrupacion,
   obtenerResumenAgrupaciones,
   saveIntegrantes as persistIntegrantes,
   updateAgrupacion,
@@ -14,6 +17,11 @@ import {
 import type { UpdateAgrupacionValues } from "$lib/server/db/repositories/agrupaciones.repositories";
 import { getAllDisciplines } from "$lib/server/db/repositories/cultores.repositories";
 import { camposCambiados, registrarEvento } from "$lib/server/bitacora";
+import {
+  mismoConjuntoIds,
+  mismosCampos,
+  mismosIntegrantes,
+} from "$lib/server/idempotency";
 import {
   createAgrupacionSchema,
   saveIntegrantesSchema,
@@ -107,12 +115,36 @@ export const actions = {
     }
 
     const datos = parsed.data;
+    const valores = toAgrupacionValues(datos);
+    const existente = await findAgrupacionByNombre(datos.nombre);
+
+    if (existente) {
+      const disciplinasActuales = (
+        await getDisciplinasByAgrupacion(existente.id)
+      ).map((disciplina) => disciplina.id);
+
+      if (
+        mismosCampos(existente, valores, AGRUPACION_CAMPOS_MUTABLES) &&
+        mismoConjuntoIds(disciplinasActuales, datos.disciplinaIds)
+      ) {
+        return {
+          success: true,
+          intent: "agrupacion",
+          created: false,
+          agrupacion: existente,
+          notification: `La agrupación ${existente.nombre} ya estaba registrada.`,
+        };
+      }
+
+      return fail(409, {
+        success: false,
+        intent: "agrupacion",
+        error: "Ya existe una agrupación con ese nombre.",
+      });
+    }
 
     try {
-      const agrupacion = createAgrupacion(
-        toAgrupacionValues(datos),
-        datos.disciplinaIds,
-      );
+      const agrupacion = createAgrupacion(valores, datos.disciplinaIds);
 
       await registrarEvento(event, {
         modulo: "agrupaciones",
@@ -166,13 +198,27 @@ export const actions = {
 
     const datos = parsed.data;
     const anterior = await getAgrupacionResumenById(id);
+    const valores = toAgrupacionValues(datos);
+    const campos = camposCambiados(anterior, valores, AGRUPACION_CAMPOS_MUTABLES);
+    const disciplinasActuales = (
+      await getDisciplinasByAgrupacion(id)
+    ).map((disciplina) => disciplina.id);
+
+    if (
+      anterior &&
+      campos.length === 0 &&
+      mismoConjuntoIds(disciplinasActuales, datos.disciplinaIds)
+    ) {
+      return {
+        success: true,
+        intent: "agrupacion",
+        agrupacion: anterior,
+        notification: "Sin cambios: la agrupación ya tenía esos datos.",
+      };
+    }
 
     try {
-      const agrupacion = updateAgrupacion(
-        id,
-        toAgrupacionValues(datos),
-        datos.disciplinaIds,
-      );
+      const agrupacion = updateAgrupacion(id, valores, datos.disciplinaIds);
 
       if (!agrupacion) {
         return fail(404, {
@@ -181,12 +227,6 @@ export const actions = {
           error: "La agrupación ya no existe.",
         });
       }
-
-      const campos = camposCambiados(
-        anterior,
-        toAgrupacionValues(datos),
-        AGRUPACION_CAMPOS_MUTABLES,
-      );
 
       await registrarEvento(event, {
         modulo: "agrupaciones",
@@ -233,11 +273,11 @@ export const actions = {
       const [removed] = await deleteAgrupacionById(id);
 
       if (!removed) {
-        return fail(404, {
-          success: false,
+        return {
+          success: true,
           intent: "agrupacion",
-          error: "La agrupación ya no existe.",
-        });
+          notification: "La agrupación ya no existía.",
+        };
       }
 
       await registrarEvento(event, {
@@ -308,6 +348,26 @@ export const actions = {
       });
     }
 
+    const agrupacionActual = await getAgrupacionResumenById(idAgrupacion);
+
+    if (!agrupacionActual) {
+      return fail(404, {
+        success: false,
+        intent: "integrantes",
+        error: "La agrupación ya no existe.",
+      });
+    }
+
+    const integrantesActuales = await getIntegrantesByAgrupacion(idAgrupacion);
+
+    if (mismosIntegrantes(integrantesActuales, parsed.data.miembros)) {
+      return {
+        success: true,
+        intent: "integrantes",
+        notification: "Los integrantes no cambiaron.",
+      };
+    }
+
     try {
       const result = persistIntegrantes(idAgrupacion, parsed.data.miembros);
 
@@ -342,7 +402,7 @@ export const actions = {
         }
       }
 
-      const agrupacion = await getAgrupacionResumenById(idAgrupacion);
+      const agrupacion = agrupacionActual;
       const integrantes = parsed.data.miembros.length;
       const lideres = parsed.data.miembros.filter((m) => m.rol === "lider").length;
 

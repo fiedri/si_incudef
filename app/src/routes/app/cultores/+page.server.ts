@@ -5,8 +5,10 @@ import { requireAuth } from "$lib/server/auth/guards";
 import {
   createCultor,
   deleteCultorById,
+  findCultorByCedula,
   getAllDisciplines,
   getCultorResumenById,
+  getDisciplinesByCultor,
   obtenerResumenCultores,
   updateCultor,
 } from "$lib/server/db/repositories/cultores.repositories";
@@ -14,6 +16,7 @@ import type { UpdateCultorValues } from "$lib/server/db/repositories/cultores.re
 import { getUbicaciones } from "$lib/server/db/repositories/ubicaciones.repositories";
 import { addDisciplineAction } from "$lib/server/disciplinas";
 import { camposCambiados, registrarEvento } from "$lib/server/bitacora";
+import { mismoConjuntoIds, mismosCampos } from "$lib/server/idempotency";
 import { createCultorSchema } from "$lib/schemas/cultor";
 import type { CreateCultorInput } from "$lib/schemas/cultor";
 
@@ -181,9 +184,27 @@ export const actions = {
       });
     }
 
+    const valores = toCultorValues(datos);
+    const existente = await findCultorByCedula(datos.tipoCedula, datos.cedula);
+
+    if (existente) {
+      if (mismosCampos(existente, valores, CULTOR_CAMPOS_MUTABLES)) {
+        return {
+          success: true,
+          cultor: existente,
+          notification: `${existente.nombres} ${existente.apellidos} ya estaba registrado.`,
+        };
+      }
+
+      return fail(409, {
+        success: false,
+        error: "Ya existe un cultor con esa cédula.",
+      });
+    }
+
     try {
       const cultor = createCultor(
-        { ...toCultorValues(datos), createdBy: user.id },
+        { ...valores, createdBy: user.id },
         disciplinas.ids,
       );
 
@@ -237,19 +258,31 @@ export const actions = {
     }
 
     const anterior = await getCultorResumenById(id);
+    const valores = toCultorValues(datos);
+    const campos = camposCambiados(anterior, valores, CULTOR_CAMPOS_MUTABLES);
+    const disciplinasActuales = (await getDisciplinesByCultor(id)).map(
+      (disciplina) => disciplina.id,
+    );
+
+    if (
+      anterior &&
+      campos.length === 0 &&
+      mismoConjuntoIds(disciplinasActuales, disciplinas.ids)
+    ) {
+      return {
+        success: true,
+        cultor: anterior,
+        notification: "Sin cambios: el cultor ya tenía esos datos.",
+      };
+    }
 
     try {
-      const cultor = updateCultor(id, toCultorValues(datos), disciplinas.ids);
+      const cultor = updateCultor(id, valores, disciplinas.ids);
 
       if (!cultor) {
         return fail(404, { success: false, error: "El cultor ya no existe." });
       }
 
-      const campos = camposCambiados(
-        anterior,
-        toCultorValues(datos),
-        CULTOR_CAMPOS_MUTABLES,
-      );
       const etiquetas = campos.map((campo) => CULTOR_CAMPO_LABELS[campo] ?? campo);
 
       await registrarEvento(event, {
@@ -290,7 +323,7 @@ export const actions = {
       const [removed] = await deleteCultorById(id);
 
       if (!removed) {
-        return fail(404, { success: false, error: "El cultor ya no existe." });
+        return { success: true, notification: "El cultor ya no existía." };
       }
 
       await registrarEvento(event, {

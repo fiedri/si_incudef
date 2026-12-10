@@ -13,6 +13,7 @@
   import { enhance } from "$app/forms";
   import { goto } from "$app/navigation";
   import Button from "$lib/components/ui/Button.svelte";
+  import { withSubmitting } from "$lib/utils/enhance";
 
   export let stepCount = 1;
   export let form: { error?: Record<string, string[] | string> } | null = null;
@@ -29,6 +30,31 @@
     { id: 2, questionId: "", answer: "", placeholder: "" },
     { id: 3, questionId: "", answer: "", placeholder: ""},
   ];
+  let submitting = false;
+
+  const submitPassword = withSubmitting(
+    (value) => (submitting = value),
+    () => async ({ result, update }) => {
+      await update({ reset: false, invalidateAll: false });
+
+      if (result.type === "success") {
+        newPassword = "";
+        confirmPassword = "";
+        stepCount = 2;
+      }
+    },
+  );
+
+  const submitQuestions = withSubmitting(
+    (value) => (submitting = value),
+    () => async ({ result, update }) => {
+      await update({ reset: false, invalidateAll: false });
+
+      if (result.type === "success") {
+        stepCount = 3;
+      }
+    },
+  );
   const steps: Record<number, { title: string; description: string }> = {
     1: {
       title: "Creación de contraseña",
@@ -85,17 +111,8 @@
           class="flex flex-col gap-gutter-lg"
           method="POST"
           action="?/password"
-          use:enhance={() => {
-            return async ({ result, update }) => {
-              await update({ reset: false, invalidateAll: false });
-
-              if (result.type === "success") {
-                newPassword = "";
-                confirmPassword = "";
-                stepCount = 2;
-              }
-            };
-          }}
+          autocomplete="off"
+          use:enhance={submitPassword}
         >
           <div class="flex flex-col gap-gutter-md">
             <!-- Nueva Contraseña -->
@@ -266,9 +283,9 @@
             <button
               type="submit"
               class="btn-primary disabled:bg-muted-foreground"
-              disabled={!isValidForm}
+              disabled={!isValidForm || submitting}
             >
-              Actualizar contraseña
+              {submitting ? "Actualizando..." : "Actualizar contraseña"}
             </button>
           </div>
         </form>
@@ -278,15 +295,7 @@
           method="POST"
           action="?/questionSegurity"
           autocomplete="off"
-          use:enhance={() => {
-            return async ({ result, update }) => {
-              await update({ reset: false, invalidateAll: false });
-
-              if (result.type === "success") {
-                stepCount = 3;
-              }
-            };
-          }}
+          use:enhance={submitQuestions}
         >
           {#each items as item, index (item.id)}
             {@const selectedQuestion = data.recoveryQuestion.find(
@@ -392,8 +401,9 @@
             <button
               type="submit"
               class="btn-primary disabled:bg-muted-foreground"
+              disabled={submitting}
             >
-              Confirmar
+              {submitting ? "Confirmando..." : "Confirmar"}
             </button>
           </div>
         </form>

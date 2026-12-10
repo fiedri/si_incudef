@@ -7,10 +7,15 @@
   export let placeholder = "Agregar disciplina";
   export let ariaLabel = "Nueva disciplina";
   export let buttonLabel = "Agregar";
+  export let disabled = false;
 
   const dispatch = createEventDispatcher<{ invalid: string }>();
 
   function handleClick(event: MouseEvent) {
+    if (disabled) {
+      event.preventDefault();
+      return;
+    }
     if (!value.trim()) {
       event.preventDefault();
       dispatch("invalid", "Escriba el nombre de la disciplina a agregar.");
@@ -21,6 +26,8 @@
     if (event.key !== "Enter") return;
 
     event.preventDefault();
+
+    if (disabled) return;
 
     if (!value.trim()) {
       dispatch("invalid", "Escriba el nombre de la disciplina a agregar.");
@@ -46,6 +53,7 @@
     class="field w-full flex-1"
     {placeholder}
     bind:value
+    {disabled}
     on:keydown={handleKeydown}
   />
   <Button
@@ -54,6 +62,7 @@
     formnovalidate
     variant="accent"
     className="whitespace-nowrap"
+    {disabled}
     on:click={handleClick}
   >
     {buttonLabel}

@@ -188,6 +188,41 @@ export async function getCultorResumenById(id: number, db = defaultDb) {
   return cultor ?? null;
 }
 
+export async function findCultorByCedula(
+  tipoCedula: "V" | "E",
+  cedula: string,
+  db = defaultDb,
+) {
+  const [cultor] = await db
+    .select({
+      id: schema.cultor.id,
+      tipoCedula: schema.cultor.tipoCedula,
+      cedula: schema.cultor.cedula,
+      nombres: schema.cultor.nombres,
+      apellidos: schema.cultor.apellidos,
+      sexo: schema.cultor.sexo,
+      fechaNacimiento: schema.cultor.fechaNacimiento,
+      lugarNacimiento: schema.cultor.lugarNacimiento,
+      direccion: schema.cultor.direccion,
+      parroquiaId: schema.cultor.parroquiaId,
+      telefono: schema.cultor.telefono,
+      email: schema.cultor.email,
+      carnetPatria: schema.cultor.carnetPatria,
+      trayectoria: schema.cultor.trayectoria,
+      estadoCultor: schema.cultor.estadoCultor,
+      observaciones: schema.cultor.observaciones,
+    })
+    .from(schema.cultor)
+    .where(
+      and(
+        eq(schema.cultor.tipoCedula, tipoCedula),
+        eq(schema.cultor.cedula, cedula),
+      ),
+    );
+
+  return cultor ?? null;
+}
+
 export async function deleteCultorById(id: number, db = defaultDb) {
   return await db
     .delete(schema.cultor)
