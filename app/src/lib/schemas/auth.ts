@@ -57,6 +57,19 @@ export const setPasswordSchema = z
     path: ["confirm-password"],
   });
 
+export const changePasswordSchema = z
+  .object({
+    "current-password": passwordString.min(1, {
+      message: "La contraseña actual es obligatoria",
+    }),
+    "new-password": newPasswordField,
+    "confirm-password": newPasswordField,
+  })
+  .refine((data) => data["new-password"] === data["confirm-password"], {
+    message: "Las contraseñas no coinciden",
+    path: ["confirm-password"],
+  });
+
 // Case and diacritics are meaningful in security answers: bcrypt compares
 // exact bytes, so only surrounding whitespace is normalized.
 export function normalizeAnswer(value: string): string {

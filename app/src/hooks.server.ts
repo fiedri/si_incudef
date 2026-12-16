@@ -30,6 +30,7 @@ export async function handle({ event, resolve }) {
       username: String(payload?.username),
       role: payload?.role as "administrador" | "operador",
       mustChangePassword: dbUser.mustChangePassword,
+      passwordChanged: payload?.passwordChanged === true,
     };
   } else {
     // Token inválido, expirado, de otro propósito o usuario dado de baja.
@@ -40,5 +41,12 @@ export async function handle({ event, resolve }) {
   if (event.url.pathname === "/auth/login" && event.locals.user) {
     throw redirect(302, event.locals.user.mustChangePassword ? "/auth/config" : "/app");
   }
+
+  const enApp =
+    event.url.pathname === "/app" || event.url.pathname.startsWith("/app/");
+  if (event.locals.user?.mustChangePassword && enApp) {
+    throw redirect(303, "/auth/config");
+  }
+
   return await resolve(event);
 }

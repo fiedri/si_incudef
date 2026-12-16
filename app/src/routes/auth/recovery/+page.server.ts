@@ -13,6 +13,7 @@ import { hashPassword, verifyPassword } from "$lib/server/auth/password";
 import {
   getSecurityQuestionsByUsername,
   resetIntentosLogin,
+  setMustChangePassword,
   updatePassword,
 } from "$lib/server/db/repositories/users.repositories";
 import { registrarEvento } from "$lib/server/bitacora";
@@ -129,6 +130,9 @@ export const actions = {
 
     const passwordHash = await hashPassword(result.data["new-password"]);
     await updatePassword(Number(userId), passwordHash);
+    // La recuperación ya verificó las preguntas de seguridad, así que el
+    // onboarding puede darse por completo.
+    await setMustChangePassword(Number(userId), false);
     await resetIntentosLogin(Number(userId));
     cookies.delete(RECOVERY_COOKIE, { path: "/auth/recovery" });
 

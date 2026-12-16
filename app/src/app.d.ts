@@ -7,6 +7,7 @@ export interface SessionUser {
 	username: string;
 	role: 'administrador' | 'operador';
   mustChangePassword: boolean
+  passwordChanged: boolean
 }
 
 declare global {

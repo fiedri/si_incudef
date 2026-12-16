@@ -258,10 +258,18 @@ export async function deleteUserById(id: number, db = defaultDb) {
     .returning({ id: schema.usuarios.id });
 }
 
-export async function updatePassword(id:number, hash: string) {
+export async function updatePassword(id: number, hash: string) {
   return await defaultDb
     .update(schema.usuarios)
-    .set({ passwordHash: hash, mustChangePassword: false }).where(eq(schema.usuarios.id, id));
+    .set({ passwordHash: hash })
+    .where(eq(schema.usuarios.id, id));
+}
+
+export async function setMustChangePassword(id: number, value: boolean) {
+  return await defaultDb
+    .update(schema.usuarios)
+    .set({ mustChangePassword: value })
+    .where(eq(schema.usuarios.id, id));
 }
 
 export async function getAllRecoveryQuestions(){
@@ -302,5 +310,20 @@ export async function upsertSecurityAnswers(
         target: [schema.questionAnswer.idUsuario, schema.questionAnswer.idPregunta],
         set: { respuestaHash },
       });
+  }
+}
+
+export async function replaceSecurityAnswers(
+  idUsuario: number,
+  answers: { idPregunta: number; respuestaHash: string }[],
+) {
+  await defaultDb
+    .delete(schema.questionAnswer)
+    .where(eq(schema.questionAnswer.idUsuario, idUsuario));
+
+  if (answers.length > 0) {
+    await defaultDb
+      .insert(schema.questionAnswer)
+      .values(answers.map((answer) => ({ idUsuario, ...answer })));
   }
 }

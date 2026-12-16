@@ -1,14 +1,17 @@
 import { redirect, fail, type Actions } from "@sveltejs/kit";
 import type { PageServerLoad } from "./$types";
-import { securityAnswersSchema, setPasswordSchema } from "$lib/schemas/auth";
 import { generateToken } from "$lib/server/auth/jwt";
-import { hashPassword } from "$lib/server/auth/password";
+import {
+  changeAccountPassword,
+  saveAccountSecurityQuestions,
+} from "$lib/server/auth/account";
 import {
   getAllRecoveryQuestions,
-  updatePassword,
-  upsertSecurityAnswers,
+  setMustChangePassword,
 } from "$lib/server/db/repositories/users.repositories";
-import { registrarEvento } from "$lib/server/bitacora";
+
+const SESSION_INVALID_MESSAGE = "Sesión inválida. Inicie sesión nuevamente.";
+
 export const load: PageServerLoad = async ({ locals }) => {
   if (!locals.user) {
     throw redirect(303, "/auth/login");
@@ -20,6 +23,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   const recoveryQuestion = await getAllRecoveryQuestions();
   return {
     recoveryQuestion,
+    passwordStepCompleted: locals.user.passwordChanged,
   };
 };
 
@@ -27,34 +31,25 @@ export const actions = {
   password: async (event) => {
     const user = event.locals.user;
     if (!user) {
-      return fail(401, {
-        error: { message: "Sesión inválida. Inicie sesión nuevamente." },
-      });
+      return fail(401, { error: { message: SESSION_INVALID_MESSAGE } });
     }
 
-    const formData = Object.fromEntries(await event.request.formData());
-    const result = setPasswordSchema.safeParse(formData);
-    if (!result.success) {
-      const { fieldErrors } = result.error.flatten();
-      return fail(400, {
-        error: fieldErrors,
-      });
-    }
-
-    const passwordHash = await hashPassword(result.data["new-password"]);
-    await updatePassword(user.id, passwordHash);
-
-    await registrarEvento(event, {
-      modulo: "auth",
-      accion: "password_cambiada",
-      descripcion: "Cambió su contraseña",
+    const result = await changeAccountPassword(event, {
+      requireCurrentPassword: false,
     });
+    if (!result.ok) {
+      return fail(result.status, { error: result.error });
+    }
 
+    // La cuenta sigue obligada a configurar sus preguntas: el flag permanece
+    // en true hasta que se guarden. El token prueba que la contraseña ya se
+    // actualizó en esta sesión.
     const token = await generateToken({
       id: user.id,
       username: user.username,
       role: user.role,
-      mustChangePassword: false,
+      mustChangePassword: true,
+      passwordChanged: true,
     });
     event.cookies.set("session", token, {
       path: "/",
@@ -69,55 +64,43 @@ export const actions = {
       message: "Contraseña actualizada correctamente.",
     };
   },
+
   questionSegurity: async (event) => {
     const user = event.locals.user;
     if (!user) {
-      return fail(401, {
-        error: { message: "Sesión inválida. Inicie sesión nuevamente." },
-      });
+      return fail(401, { error: { message: SESSION_INVALID_MESSAGE } });
     }
-
-    const formData = Object.fromEntries(await event.request.formData());
-    const result = securityAnswersSchema.safeParse(formData);
-    if (!result.success) {
-      const { fieldErrors, formErrors } = result.error.flatten();
+    if (!user.passwordChanged) {
       return fail(400, {
-        error: {
-          ...fieldErrors,
-          message: formErrors[0] ?? "Revisa las respuestas",
-        },
+        error: { message: "Primero debes actualizar tu contraseña." },
       });
     }
 
-    const pairs = Object.entries(result.data)
-      .filter(([key]) => key.startsWith("question-"))
-      .map(([key, id]) => {
-        const num = key.slice("question-".length);
-        return {
-          idPregunta: Number(id),
-          answer: String(result.data[`answer-${num}`] ?? ""),
-        };
-      });
-
-    if (pairs.length === 0) {
-      return fail(400, {
-        error: { message: "Selecciona preguntas de seguridad" },
-      });
+    const result = await saveAccountSecurityQuestions(event, {
+      replace: false,
+      invalidAnswersMessage: "Revisa las respuestas",
+      emptyMessage: "Selecciona preguntas de seguridad",
+    });
+    if (!result.ok) {
+      return fail(result.status, { error: result.error });
     }
 
-    const answers = await Promise.all(
-      pairs.map(async ({ idPregunta, answer }) => ({
-        idPregunta,
-        respuestaHash: await hashPassword(answer),
-      })),
-    );
-    await upsertSecurityAnswers(user.id, answers);
+    // Recién aquí se completa el onboarding: contraseña actualizada y
+    // preguntas de seguridad guardadas.
+    await setMustChangePassword(user.id, false);
 
-    await registrarEvento(event, {
-      modulo: "auth",
-      accion: "preguntas_actualizadas",
-      descripcion: "Actualizó sus preguntas de seguridad",
-      metadata: { cantidad: pairs.length },
+    const token = await generateToken({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      mustChangePassword: false,
+    });
+    event.cookies.set("session", token, {
+      path: "/",
+      httpOnly: true,
+      sameSite: "strict",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24,
     });
 
     return {
