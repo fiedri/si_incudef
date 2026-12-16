@@ -32,6 +32,12 @@ export const MESES_ES = [
   "Diciembre",
 ] as const;
 
+export const ESTATUS_LABELS: Record<EstadoCultor, string> = {
+  activo: "Activo",
+  inactivo: "Inactivo",
+  fallecido: "Fallecido",
+};
+
 export const CULTOR_EXCEL_HEADERS = [
   "ID",
   "Tipo Cédula",

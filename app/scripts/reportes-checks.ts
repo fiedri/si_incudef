@@ -13,8 +13,14 @@ import {
   type DisciplinaCatalogo,
 } from "$lib/reportes/resumen";
 import {
+  AGRUPACION_EXCEL_HEADERS,
+  type FichasAgrupacionesReporte,
+} from "$lib/reportes/agrupaciones";
+import {
   construirHojaCultoresBeneficios,
+  construirHojaFichasAgrupaciones,
   generarExcelCultoresBlob,
+  generarFichasAgrupacionesPdfDoc,
   generarResumenGeneralPdfDoc,
 } from "$lib/reportes/export";
 
@@ -156,6 +162,61 @@ const AGRUPACIONES: AgrupacionResumenFuente[] = [
     ],
   },
 ];
+
+const FICHAS_AGRUPACIONES: FichasAgrupacionesReporte = {
+  generadoEn: unix(new Date(2026, 0, 15, 9, 30)),
+  totalAgrupaciones: 2,
+  totalIntegrantes: 2,
+  agrupaciones: [
+    {
+      id: 10,
+      nombre: "Raíces",
+      descripcion: "Danza tradicional de la comunidad",
+      disciplinas: ["Danza", "Música"],
+      integrantes: 2,
+      miembros: [
+        {
+          id: 1,
+          tipoCedula: "V",
+          cedula: "11111111",
+          nombres: "Ana",
+          apellidos: "Pérez",
+          rol: "lider",
+          estadoCultor: "activo",
+          telefono: "04141111111",
+          email: "ana@example.com",
+          direccion: "Calle 1, casa 2",
+          estado: "Miranda",
+          municipio: "Sucre",
+          parroquia: "Petare",
+        },
+        {
+          id: 2,
+          tipoCedula: "E",
+          cedula: "22222222",
+          nombres: "Luis",
+          apellidos: "Rojas",
+          rol: "miembro",
+          estadoCultor: "inactivo",
+          telefono: "04242222222",
+          email: null,
+          direccion: "Av. Principal",
+          estado: "Distrito Capital",
+          municipio: "Libertador",
+          parroquia: "Caracas",
+        },
+      ],
+    },
+    {
+      id: 12,
+      nombre: "Agrupación sin integrantes",
+      descripcion: "Sin miembros registrados",
+      disciplinas: [],
+      integrantes: 0,
+      miembros: [],
+    },
+  ],
+};
 
 function filtro(override: Partial<FiltroBeneficios>): FiltroBeneficios {
   return {
@@ -432,9 +493,67 @@ async function verificarExportaciones(): Promise<void> {
   );
 }
 
+function verificarFichasAgrupaciones(): void {
+  const hoja = construirHojaFichasAgrupaciones(FICHAS_AGRUPACIONES);
+
+  assertEqual(hoja.columns.length, AGRUPACION_EXCEL_HEADERS.length, "anchos fichas Excel");
+  assertEqual(
+    hoja.data[0].map((celda) => String(celda.value)),
+    [...AGRUPACION_EXCEL_HEADERS],
+    "encabezados fichas Excel"
+  );
+
+  // Encabezado + 2 integrantes de la primera agrupación + 1 fila para la agrupación vacía.
+  assertEqual(hoja.data.length, 4, "filas fichas Excel");
+
+  assertEqual(
+    hoja.data[1].map((celda) => celda.value),
+    [
+      "Raíces",
+      "Danza tradicional de la comunidad",
+      "Danza, Música",
+      "Líder",
+      "V-11111111",
+      "Ana",
+      "Pérez",
+      "04141111111",
+      "ana@example.com",
+      "Calle 1, casa 2",
+      "Miranda",
+      "Sucre",
+      "Petare",
+      "Activo",
+    ],
+    "fila de integrante líder"
+  );
+
+  assertEqual(
+    hoja.data[2].map((celda) => celda.value).slice(3, 9),
+    ["Miembro", "E-22222222", "Luis", "Rojas", "04242222222", ""],
+    "fila de integrante sin correo"
+  );
+
+  assertEqual(
+    hoja.data[3].map((celda) => celda.value).slice(0, 3),
+    ["Agrupación sin integrantes", "Sin miembros registrados", "—"],
+    "fila de agrupación sin integrantes"
+  );
+
+  const doc = generarFichasAgrupacionesPdfDoc(FICHAS_AGRUPACIONES);
+  const pdf = new Uint8Array(doc.output("arraybuffer"));
+  assert(pdf.byteLength > 2000, "PDF de fichas demasiado pequeño");
+  assertEqual(
+    String.fromCharCode(pdf[0], pdf[1], pdf[2], pdf[3]),
+    "%PDF",
+    "firma PDF de fichas"
+  );
+  assert(doc.getNumberOfPages() >= 1, "PDF de fichas sin páginas");
+}
+
 export async function run(): Promise<void> {
   await verificarResumen();
   verificarRangos();
   verificarFiltrado();
   await verificarExportaciones();
+  verificarFichasAgrupaciones();
 }

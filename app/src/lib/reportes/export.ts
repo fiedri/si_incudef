@@ -2,18 +2,17 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import writeXlsxFile from "write-excel-file/universal";
 import type { Row, SheetData } from "write-excel-file/universal";
-import type { CultorDetalle, EstadoCultor } from "$lib/types/cultor";
-import { CULTOR_EXCEL_HEADERS, calcularEdad } from "./beneficios";
+import type { CultorDetalle } from "$lib/types/cultor";
+import { CULTOR_EXCEL_HEADERS, ESTATUS_LABELS, calcularEdad } from "./beneficios";
 import type { ResumenGeneral } from "./resumen";
+import {
+  AGRUPACION_EXCEL_HEADERS,
+  ROL_LABELS,
+  type FichasAgrupacionesReporte,
+} from "./agrupaciones";
 
 type JsPdfWithAutoTable = jsPDF & {
   lastAutoTable?: { finalY: number };
-};
-
-const ESTATUS_LABELS: Record<EstadoCultor, string> = {
-  activo: "Activo",
-  inactivo: "Inactivo",
-  fallecido: "Fallecido",
 };
 
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat("es-VE", {
@@ -176,6 +175,110 @@ export function descargarResumenGeneralPdf(
   doc.save(fileName);
 }
 
+/**
+ * Genera el documento jsPDF con una ficha por agrupación y sus integrantes (datos de contacto).
+ */
+export function generarFichasAgrupacionesPdfDoc(
+  fichas: FichasAgrupacionesReporte
+): jsPDF {
+  const doc = new jsPDF({
+    orientation: "landscape",
+    unit: "mm",
+    format: "letter",
+  }) as JsPdfWithAutoTable;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15);
+  doc.setTextColor(30, 27, 75);
+  doc.text("INCUDEF — Fichas de Agrupaciones Culturales", 14, 16);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(90, 90, 105);
+  doc.text(
+    `Emitido el ${formatTimestamp(fichas.generadoEn, DATE_TIME_FORMAT)} · ${fichas.totalAgrupaciones} agrupaciones · ${fichas.totalIntegrantes} integrantes vinculados`,
+    14,
+    22
+  );
+
+  if (fichas.agrupaciones.length === 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(35);
+    doc.text("Sin agrupaciones culturales registradas.", 14, 32);
+    return doc;
+  }
+
+  fichas.agrupaciones.forEach((agrupacion, indice) => {
+    // Cada ficha arranca en una página nueva para mantener el documento legible.
+    if (indice > 0) {
+      doc.addPage();
+    }
+
+    let y = indice > 0 ? 18 : 32;
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(30, 27, 75);
+    doc.text(`${indice + 1}. ${agrupacion.nombre}`, 14, y);
+    y += 6;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(60, 60, 75);
+    const descripcion = doc.splitTextToSize(
+      agrupacion.descripcion || "Sin descripción registrada.",
+      250
+    );
+    doc.text(descripcion, 14, y);
+    y += descripcion.length * 4 + 2;
+
+    const disciplinas =
+      agrupacion.disciplinas.length > 0
+        ? agrupacion.disciplinas.join(", ")
+        : "Sin disciplinas asignadas";
+    doc.text(`Disciplinas: ${disciplinas}`, 14, y);
+    y += 4;
+    doc.text(`Integrantes: ${agrupacion.integrantes}`, 14, y);
+    y += 4;
+
+    autoTable(doc, {
+      startY: y,
+      head: [
+        [
+          "Integrante",
+          "Cédula",
+          "Rol",
+          "Teléfono",
+          "Correo",
+          "Dirección",
+          "Ubicación",
+          "Estatus",
+        ],
+      ],
+      body:
+        agrupacion.miembros.length > 0
+          ? agrupacion.miembros.map((miembro) => [
+              `${miembro.apellidos}, ${miembro.nombres}`,
+              `${miembro.tipoCedula}-${miembro.cedula}`,
+              ROL_LABELS[miembro.rol],
+              miembro.telefono,
+              miembro.email ?? "—",
+              miembro.direccion,
+              `${miembro.municipio}, ${miembro.parroquia}`,
+              ESTATUS_LABELS[miembro.estadoCultor],
+            ])
+          : [["Sin integrantes registrados", "—", "—", "—", "—", "—", "—", "—"]],
+      theme: "grid",
+      headStyles: { fillColor: [30, 27, 75], textColor: 255, fontSize: 8 },
+      bodyStyles: { fontSize: 7.5, textColor: 35 },
+      margin: { left: 14, right: 14 },
+    });
+  });
+
+  return doc;
+}
+
 const EXCEL_COLUMN_WIDTHS = [
   8,  // ID
   13, // Tipo Cédula
@@ -269,4 +372,93 @@ export async function descargarExcelCultores(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+const AGRUPACION_EXCEL_COLUMN_WIDTHS = [
+  24, // Agrupación
+  34, // Descripción
+  24, // Disciplinas
+  10, // Rol
+  14, // Cédula
+  20, // Nombres
+  20, // Apellidos
+  16, // Teléfono
+  26, // Correo Electrónico
+  32, // Dirección
+  16, // Estado
+  18, // Municipio
+  18, // Parroquia
+  12, // Estatus
+];
+
+/**
+ * Construye las filas y anchos para la hoja Excel de agrupaciones con sus integrantes.
+ * Cada integrante ocupa una fila; los datos de la agrupación se repiten para permitir filtros.
+ */
+export function construirHojaFichasAgrupaciones(fichas: FichasAgrupacionesReporte): {
+  data: SheetData;
+  columns: { width: number }[];
+} {
+  const headerRow: Row = AGRUPACION_EXCEL_HEADERS.map((title) => ({
+    value: title,
+    type: String,
+    fontWeight: "bold",
+    textColor: "#ffffff",
+    backgroundColor: "#1e1b4b",
+    align: "center",
+    alignVertical: "center",
+  }));
+
+  const dataRows: Row[] = [];
+
+  for (const agrupacion of fichas.agrupaciones) {
+    const nombre = agrupacion.nombre;
+    const descripcion = agrupacion.descripcion;
+    const disciplinas =
+      agrupacion.disciplinas.length > 0 ? agrupacion.disciplinas.join(", ") : "—";
+
+    if (agrupacion.miembros.length === 0) {
+      dataRows.push([
+        { value: nombre, type: String },
+        { value: descripcion, type: String, wrap: true },
+        { value: disciplinas, type: String, wrap: true },
+        { value: "—", type: String },
+        { value: "—", type: String },
+        { value: "Sin integrantes", type: String },
+        { value: "—", type: String },
+        { value: "—", type: String },
+        { value: "—", type: String },
+        { value: "—", type: String, wrap: true },
+        { value: "—", type: String },
+        { value: "—", type: String },
+        { value: "—", type: String },
+        { value: "—", type: String },
+      ]);
+      continue;
+    }
+
+    for (const miembro of agrupacion.miembros) {
+      dataRows.push([
+        { value: nombre, type: String },
+        { value: descripcion, type: String, wrap: true },
+        { value: disciplinas, type: String, wrap: true },
+        { value: ROL_LABELS[miembro.rol], type: String },
+        { value: `${miembro.tipoCedula}-${miembro.cedula}`, type: String },
+        { value: miembro.nombres, type: String },
+        { value: miembro.apellidos, type: String },
+        { value: miembro.telefono, type: String },
+        { value: miembro.email ?? "", type: String },
+        { value: miembro.direccion, type: String, wrap: true },
+        { value: miembro.estado, type: String },
+        { value: miembro.municipio, type: String },
+        { value: miembro.parroquia, type: String },
+        { value: ESTATUS_LABELS[miembro.estadoCultor], type: String },
+      ]);
+    }
+  }
+
+  return {
+    data: [headerRow, ...dataRows],
+    columns: AGRUPACION_EXCEL_COLUMN_WIDTHS.map((width) => ({ width })),
+  };
 }
