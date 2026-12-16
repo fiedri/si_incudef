@@ -9,6 +9,8 @@ export type BitacoraModulo =
 export type BitacoraAccion =
   | "login"
   | "login_fallido"
+  | "cuenta_bloqueada"
+  | "desbloquear"
   | "logout"
   | "password_cambiada"
   | "password_recuperada"

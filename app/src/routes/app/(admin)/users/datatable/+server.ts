@@ -29,11 +29,17 @@ export const GET: RequestHandler = async (event) => {
     length: query.length,
   });
 
+  const ahora = Math.floor(Date.now() / 1000);
+
   const data = rows.map((usuario) => ({
     id: usuario.id,
     usuario: usuario.username,
     rol: usuario.rol,
     estado: usuario.estado,
+    intentosFallidos: usuario.intentosFallidos,
+    bloqueadoHasta: usuario.bloqueadoHasta,
+    bloqueo:
+      usuario.bloqueadoHasta !== null && usuario.bloqueadoHasta > ahora,
   }));
 
   const response = dataTableResponse(query, total, filtered, data);

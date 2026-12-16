@@ -1,7 +1,14 @@
 import { loginSchema } from "$lib/schemas/auth";
 import { generateToken } from "$lib/server/auth/jwt";
 import { verifyPassword } from "$lib/server/auth/password";
-import { findUserByUsername } from "$lib/server/db/repositories/users.repositories";
+import {
+  DURACION_BLOQUEO_MINUTOS,
+  MAX_INTENTOS_FALLIDOS,
+  findUserByUsername,
+  minutosRestantesBloqueo,
+  registrarIntentoFallido,
+  resetIntentosLogin,
+} from "$lib/server/db/repositories/users.repositories";
 import { registrarEvento } from "$lib/server/bitacora";
 import type { Actions } from "./$types";
 import { fail, redirect } from "@sveltejs/kit";
@@ -34,21 +41,73 @@ export const actions = {
       });
     }
 
+    const ahora = Math.floor(Date.now() / 1000);
+    const minutosBloqueo = minutosRestantesBloqueo(user.bloqueadoHasta, ahora);
+    if (minutosBloqueo > 0) {
+      await registrarEvento(event, {
+        usuarioId: user.id,
+        modulo: "auth",
+        accion: "login_fallido",
+        resultado: "fallo",
+        descripcion: `Intento de inicio de sesión bloqueado para «${username}» (${minutosBloqueo} min restantes)`,
+        metadata: {
+          motivo: "cuenta_bloqueada",
+          minutosRestantes: minutosBloqueo,
+          intentos: user.intentosFallidos,
+          bloqueado_hasta: user.bloqueadoHasta,
+        },
+      });
+      return fail(423, {
+        error: {
+          message: `Cuenta bloqueada temporalmente. Intente de nuevo en ${minutosBloqueo} minuto(s).`,
+        },
+      });
+    }
+
     const isValidPassword = await verifyPassword(password, user.passwordHash);
 
     if (!isValidPassword) {
+      const intento = await registrarIntentoFallido(user.id, ahora);
       await registrarEvento(event, {
-        usuarioId: null,
+        usuarioId: user.id,
         modulo: "auth",
         accion: "login_fallido",
         resultado: "fallo",
         descripcion: `Intento de inicio de sesión fallido para «${username}» (credenciales inválidas)`,
-        metadata: { motivo: "credenciales_invalidas" },
+        metadata: {
+          motivo: "credenciales_invalidas",
+          intentos: intento.intentosFallidos,
+          bloqueado_hasta: intento.bloqueadoHasta,
+        },
       });
+
+      if (intento.bloqueadoHasta !== null) {
+        await registrarEvento(event, {
+          usuarioId: user.id,
+          modulo: "auth",
+          accion: "cuenta_bloqueada",
+          entidad: "usuario",
+          entidadId: user.id,
+          descripcion: `Bloqueó temporalmente la cuenta de «${username}» tras ${MAX_INTENTOS_FALLIDOS} intentos fallidos`,
+          metadata: {
+            intentos: intento.intentosFallidos,
+            bloqueado_hasta: intento.bloqueadoHasta,
+          },
+        });
+        return fail(423, {
+          error: {
+            message: `Cuenta bloqueada temporalmente. Intente de nuevo en ${DURACION_BLOQUEO_MINUTOS} minuto(s).`,
+          },
+        });
+      }
+
       return fail(400, {
         error: { message: "Usuario o contraseña incorrectos" },
       });
     }
+
+    await resetIntentosLogin(user.id);
+
     if (user.estado === false) {
       await registrarEvento(event, {
         usuarioId: null,

@@ -14,6 +14,8 @@ const MODULO_LABELS: Record<string, string> = {
 const ACCION_LABELS: Record<string, string> = {
   login: "Inicio de sesión",
   login_fallido: "Inicio de sesión fallido",
+  cuenta_bloqueada: "Cuenta bloqueada",
+  desbloquear: "Desbloquear cuenta",
   logout: "Cierre de sesión",
   password_cambiada: "Contraseña cambiada",
   password_recuperada: "Contraseña recuperada",

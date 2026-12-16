@@ -13,8 +13,8 @@
     EyeOff,
     Lock,
   } from "lucide-svelte";
-  import { alert } from "$lib/stores/alert.store.js";
-  import { withSubmitting } from "$lib/utils/enhance";
+  import { withNotifications } from "$lib/utils/enhance";
+  import LoadingDots from "$lib/components/ui/LoadingDots.svelte";
 
   export let data;
   export let form;
@@ -25,6 +25,8 @@
     username: string;
     rol: UserRole;
     estado: boolean;
+    intentosFallidos: number;
+    bloqueadoHasta: number | null;
   };
 
   let tabla: any;
@@ -34,20 +36,42 @@
   let editingUser: EditingUser | null = null;
   let modalVisible = false;
   let submitting = false;
+  let desbloqueando = false;
+  let unlockForm: HTMLFormElement;
 
-  const submitUser = withSubmitting(
+  const submitUser = withNotifications(
     (value) => (submitting = value),
     () => async ({ result, update }) => {
       await update({ invalidateAll: false });
       if (result.type === "success") {
+        closeModal();
         await invalidate("app:users");
         tabla?.reload();
       }
     },
+    { error: false },
+  );
+
+  const submitUnlock = withNotifications(
+    (value) => (desbloqueando = value),
+    () => async ({ result, update }) => {
+      await update({ invalidateAll: false });
+      if (result.type === "success") {
+        closeModal();
+        await invalidate("app:users");
+        tabla?.reload();
+      }
+    },
+    { error: false },
   );
 
   $: isEditing = Boolean(editingUser);
   $: adminCount = data.resumenUsuarios?.administradoresActivos ?? 0;
+  $: bloqueadoEdicion = Boolean(
+    editingUser &&
+      editingUser.bloqueadoHasta !== null &&
+      editingUser.bloqueadoHasta > Math.floor(Date.now() / 1000),
+  );
 
   function getRowActions(row: Record<string, unknown>) {
     const isSelf = Number(row.id) === Number(data.user.id);
@@ -64,15 +88,6 @@
     };
   }
 
-  let lastForm: unknown;
-  $: if (form && form !== lastForm) {
-    lastForm = form;
-    if (form.success) {
-      closeModal();
-      alert.show({ variant: "success", message: form.notification });
-    }
-  }
-
   function openCreateModal() {
     editingUser = null;
     selectedRole = "operador";
@@ -86,6 +101,11 @@
       username: String(row.usuario),
       rol: row.rol as UserRole,
       estado: Boolean(row.estado),
+      intentosFallidos: Number(row.intentosFallidos ?? 0),
+      bloqueadoHasta:
+        row.bloqueadoHasta === null || row.bloqueadoHasta === undefined
+          ? null
+          : Number(row.bloqueadoHasta),
     };
     selectedRole = editingUser.rol;
     selectedEstado = editingUser.estado;
@@ -148,7 +168,19 @@
     );
   }
 
-  const columnFormatters: Record<string, (value: unknown) => string> = {
+  const formatoFechaHora = new Intl.DateTimeFormat("es-VE", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+
+  function formatearFechaHora(segundos: number): string {
+    return formatoFechaHora.format(new Date(segundos * 1000));
+  }
+
+  const columnFormatters: Record<
+    string,
+    (value: unknown, row: Record<string, unknown>) => string
+  > = {
     estado: (value) => {
       const active = Boolean(value);
       return `<span class="inline-flex items-center gap-gutter-xs text-label-md font-label ${active ? "text-success" : "text-error"}">
@@ -156,7 +188,30 @@
         ${active ? "Activo" : "Inactivo"}
       </span>`;
     },
+    bloqueo: (_value, row) => {
+      const bloqueadoHasta = Number(row.bloqueadoHasta ?? 0);
+      const intentos = Number(row.intentosFallidos ?? 0);
+      if (bloqueadoHasta > Math.floor(Date.now() / 1000)) {
+        return `<span class="inline-flex items-center gap-gutter-xs text-label-md font-label text-error">
+          <span class="h-2 w-2 rounded-full bg-error"></span>
+          Bloqueado hasta ${escapeHtml(formatearFechaHora(bloqueadoHasta))}
+        </span>`;
+      }
+      if (intentos > 0) {
+        return `<span class="text-label-md font-label text-muted-foreground">${intentos} de 5 intentos</span>`;
+      }
+      return `<span class="text-muted-foreground">—</span>`;
+    },
   };
+
+  function desbloquear() {
+    if (!editingUser || !unlockForm) return;
+    const input = unlockForm.elements.namedItem("id");
+    if (input instanceof HTMLInputElement) {
+      input.value = String(editingUser.id);
+      unlockForm.requestSubmit();
+    }
+  }
 
   async function onSaveSuccess() {
     await invalidate("app:users");
@@ -196,8 +251,10 @@
       usuario: "Nombre de usuario",
       rol: "Rol",
       estado: "Estado",
+      bloqueo: "Bloqueo",
     }}
     {columnFormatters}
+    nonOrderableColumns={["bloqueo"]}
     onCreate={openCreateModal}
     onEdit={openEditModal}
     removeAction="remove"
@@ -348,6 +405,42 @@
             </fieldset>
           {/if}
 
+          {#if isEditing && editingUser && editingUser.intentosFallidos > 0}
+            <div
+              class="rounded-md border border-outline-variant bg-surface-container-low p-3 text-body-sm"
+            >
+              <p class="font-medium text-on-surface">Estado de acceso</p>
+              {#if bloqueadoEdicion && editingUser.bloqueadoHasta !== null}
+                <p class="mt-1 text-error">
+                  Cuenta bloqueada hasta {formatearFechaHora(
+                    editingUser.bloqueadoHasta
+                  )} por {editingUser.intentosFallidos} intento(s) fallido(s).
+                </p>
+              {:else}
+                <p class="mt-1 text-muted-foreground">
+                  Intentos fallidos: {editingUser.intentosFallidos} de 5.
+                </p>
+              {/if}
+              <div class="mt-3">
+                <Button
+                  type="button"
+                  variant="primary"
+                  on:click={desbloquear}
+                  disabled={desbloqueando}
+                >
+                  {#if desbloqueando}
+                    Desbloqueando
+                    <LoadingDots size="sm" className="ml-2" label="Procesando" />
+                  {:else if bloqueadoEdicion}
+                    Desbloquear cuenta
+                  {:else}
+                    Restablecer intentos
+                  {/if}
+                </Button>
+              </div>
+            </div>
+          {/if}
+
           {#if !isEditing}
             <fieldset class="flex flex-col gap-gutter-md">
               <label class="ml-1" for="password"
@@ -418,11 +511,27 @@
               >Cancelar</Button
             >
             <Button type="submit" disabled={submitting}>
-              {submitting ? "Guardando..." : "Guardar"}
+              {#if submitting}
+                Guardando
+                <LoadingDots size="sm" className="ml-2" label="Guardando usuario" />
+              {:else}
+                Guardar
+              {/if}
             </Button>
           </div>
         </div>
       </div>
+    </form>
+
+    <form
+      bind:this={unlockForm}
+      method="POST"
+      action="?/desbloquear"
+      autocomplete="off"
+      class="hidden"
+      use:enhance={submitUnlock}
+    >
+      <input type="hidden" name="id" />
     </form>
   </div>
 {/if}

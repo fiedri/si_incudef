@@ -11,6 +11,7 @@ import {
   findUserById,
   findUserByUsername,
   obtenerResumenUsuarios,
+  resetIntentosLogin,
   updateUser,
 } from "$lib/server/db/repositories/users.repositories";
 import { registrarEvento } from "$lib/server/bitacora";
@@ -145,6 +146,57 @@ export const actions = {
       success: true,
       username: updated.username,
       notification: `Usuario ${updated.username} actualizado correctamente.`,
+    };
+  },
+
+  desbloquear: async (event) => {
+    requireRole(event, "administrador");
+    const formData = await event.request.formData();
+    const id = readId(formData);
+    if (id === null) {
+      return fail(400, { error: { id: ["Identificador no válido"] } });
+    }
+
+    const target = await findUserById(id);
+    if (!target) {
+      return fail(404, { error: { id: ["El usuario ya no existe"] } });
+    }
+
+    const ahora = Math.floor(Date.now() / 1000);
+    const estabaBloqueado =
+      target.bloqueadoHasta !== null && target.bloqueadoHasta > ahora;
+    const teniaIntentos = target.intentosFallidos > 0;
+
+    await resetIntentosLogin(id);
+
+    if (!estabaBloqueado && !teniaIntentos) {
+      return {
+        success: true,
+        username: target.username,
+        notification: `El usuario ${target.username} no tenía bloqueo ni intentos pendientes.`,
+      };
+    }
+
+    await registrarEvento(event, {
+      modulo: "usuarios",
+      accion: "desbloquear",
+      entidad: "usuario",
+      entidadId: id,
+      descripcion: estabaBloqueado
+        ? `Desbloqueó la cuenta de «${target.username}»`
+        : `Restableció los intentos de inicio de sesión de «${target.username}»`,
+      metadata: {
+        intentosPrevios: target.intentosFallidos,
+        bloqueadoHastaAnterior: target.bloqueadoHasta,
+      },
+    });
+
+    return {
+      success: true,
+      username: target.username,
+      notification: estabaBloqueado
+        ? `Usuario ${target.username} desbloqueado correctamente.`
+        : `Intentos de inicio de sesión de ${target.username} restablecidos.`,
     };
   },
 

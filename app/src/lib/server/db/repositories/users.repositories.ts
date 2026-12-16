@@ -3,6 +3,15 @@ import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import * as schema from "../schemas";
 import type { role } from "$lib/server/auth/guards";
 
+export const MAX_INTENTOS_FALLIDOS = 5;
+export const DURACION_BLOQUEO_MINUTOS = 15;
+export const DURACION_BLOQUEO_SEGUNDOS = DURACION_BLOQUEO_MINUTOS * 60;
+
+export type EstadoIntentosLogin = {
+  intentosFallidos: number;
+  bloqueadoHasta: number | null;
+};
+
 function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
@@ -26,6 +35,61 @@ export async function findUserById(id: number, db = defaultDb) {
     .from(schema.usuarios)
     .where(eq(schema.usuarios.id, id));
   return user ?? null;
+}
+
+export function minutosRestantesBloqueo(
+  bloqueadoHasta: number | null,
+  ahora = Math.floor(Date.now() / 1000),
+): number {
+  if (bloqueadoHasta === null || bloqueadoHasta <= ahora) return 0;
+  return Math.max(1, Math.ceil((bloqueadoHasta - ahora) / 60));
+}
+
+/**
+ * Incrementa los intentos fallidos y aplica el bloqueo en una sola sentencia.
+ * Un bloqueo vencido reinicia el contador antes de sumar el intento actual.
+ */
+export async function registrarIntentoFallido(
+  id: number,
+  ahora = Math.floor(Date.now() / 1000),
+  db = defaultDb,
+): Promise<EstadoIntentosLogin> {
+  const filas = db.all<{ intentos_fallidos: number; bloqueado_hasta: number | null }>(sql`
+    UPDATE usuarios
+    SET
+      intentos_fallidos = CASE
+        WHEN bloqueado_hasta IS NOT NULL AND bloqueado_hasta <= ${ahora} THEN 1
+        ELSE intentos_fallidos + 1
+      END,
+      bloqueado_hasta = CASE
+        WHEN (
+          CASE
+            WHEN bloqueado_hasta IS NOT NULL AND bloqueado_hasta <= ${ahora} THEN 1
+            ELSE intentos_fallidos + 1
+          END
+        ) >= ${MAX_INTENTOS_FALLIDOS}
+        THEN ${ahora + DURACION_BLOQUEO_SEGUNDOS}
+        ELSE NULL
+      END
+    WHERE id = ${id}
+    RETURNING intentos_fallidos, bloqueado_hasta
+  `);
+
+  const fila = filas[0];
+  return {
+    intentosFallidos: Number(fila?.intentos_fallidos ?? 0),
+    bloqueadoHasta:
+      fila?.bloqueado_hasta === null || fila?.bloqueado_hasta === undefined
+        ? null
+        : Number(fila.bloqueado_hasta),
+  };
+}
+
+export async function resetIntentosLogin(id: number, db = defaultDb) {
+  return await db
+    .update(schema.usuarios)
+    .set({ intentosFallidos: 0, bloqueadoHasta: null })
+    .where(eq(schema.usuarios.id, id));
 }
 
 export async function createUser(
@@ -124,6 +188,8 @@ export async function listarUsuariosPaginado(
       username: schema.usuarios.username,
       rol: schema.usuarios.rol,
       estado: schema.usuarios.estado,
+      intentosFallidos: schema.usuarios.intentosFallidos,
+      bloqueadoHasta: schema.usuarios.bloqueadoHasta,
     })
     .from(schema.usuarios)
     .where(where)

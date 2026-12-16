@@ -12,6 +12,7 @@ import {
 import { hashPassword, verifyPassword } from "$lib/server/auth/password";
 import {
   getSecurityQuestionsByUsername,
+  resetIntentosLogin,
   updatePassword,
 } from "$lib/server/db/repositories/users.repositories";
 import { registrarEvento } from "$lib/server/bitacora";
@@ -128,6 +129,7 @@ export const actions = {
 
     const passwordHash = await hashPassword(result.data["new-password"]);
     await updatePassword(Number(userId), passwordHash);
+    await resetIntentosLogin(Number(userId));
     cookies.delete(RECOVERY_COOKIE, { path: "/auth/recovery" });
 
     await registrarEvento(event, {
