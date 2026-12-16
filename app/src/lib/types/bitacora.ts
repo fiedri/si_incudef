@@ -3,7 +3,8 @@ export type BitacoraModulo =
   | "cultores"
   | "agrupaciones"
   | "usuarios"
-  | "disciplinas";
+  | "disciplinas"
+  | "configuracion";
 
 export type BitacoraAccion =
   | "login"
@@ -16,7 +17,8 @@ export type BitacoraAccion =
   | "crear"
   | "actualizar"
   | "eliminar"
-  | "integrantes_actualizados";
+  | "integrantes_actualizados"
+  | "respaldo";
 
 export type BitacoraResultado = "exito" | "fallo";
 

@@ -10,3 +10,4 @@ const DB_PATH = path.resolve(
 
 const sqlite = new Database(DB_PATH)
 export const db = drizzle(sqlite, { schema })
+export { DB_PATH }
