@@ -111,13 +111,16 @@ SistemaCultores/
 │   └── better_sqlite3-x86.node
 ├── runtime/                      # node.exe copiado por install.bat
 ├── data/                         # sistema.db (se crea en el destino)
-├── backups/                      # Respaldos generados por backup.js
-├── logs/                         # instalacion.log, inicializacion.log, servidor.log
+│   └── restauracion/             # candidato-*.db, pendiente.json y actual-*.db
+├── backups/                      # Respaldos generados por backup.js y la restauración
+├── logs/                         # instalacion.log, inicializacion.log, servidor.log, restauracion.log
 ├── perfil-chrome/                # Perfil aislado de Chrome (se crea al ejecutar)
 ├── install.bat
 ├── init.vbs                      # Lanzador invisible + abre Chrome modo app
 ├── run.bat                       # Inicia Node con build/index.js
 ├── stop.bat
+├── restaurar.bat                 # Aplica una restauración pendiente con el servidor detenido
+├── restore.js                    # Respaldo previo, intercambio, init-db, validación y rollback
 ├── backup.bat
 ├── backup.js
 └── LEEME.TXT
@@ -161,6 +164,7 @@ Las migraciones se aplican de forma idempotente: `init-db.mjs` registra cada arc
 | GET/POST | `/app/users` | Administrador | Gestión de usuarios. |
 | GET/POST | `/app/bitacora` | Administrador | Consulta de la bitácora de auditoría. |
 | GET | `/app/configuraciones` | Administrador | Configuración del sistema. |
+| POST | `/app/configuraciones?/restaurar` | Administrador | Valida un `.db` y prepara una restauración pendiente (no toca la base viva). |
 
 ### 6.2 Endpoints de datos (JSON y descargas)
 
@@ -173,6 +177,9 @@ Las migraciones se aplican de forma idempotente: `init-db.mjs` registra cada arc
 | GET | `/app/bitacora/datatable` | Administrador | Idem para bitácora. |
 | GET | `/app/reportes/exportar/pdf` | Autenticado | Descarga de reporte PDF (`application/pdf`). |
 | GET | `/app/reportes/exportar/excel` | Autenticado | Descarga de reporte Excel (`.xlsx`). |
+| GET | `/app/reportes/exportar/agrupaciones/pdf` | Autenticado | Fichas de agrupaciones con sus integrantes en PDF. |
+| GET | `/app/reportes/exportar/agrupaciones/excel` | Autenticado | Agrupaciones e integrantes con datos de contacto en Excel. |
+| GET | `/app/configuraciones/respaldo` | Administrador | Descarga una copia consistente de la base de datos (`.db`). |
 
 El contrato de los endpoints `datatable` acepta `draw`, `start`, `length`, `search[value]` y `order[0][column|dir]`, limita `length` a 100 filas y responde con `Cache-Control: no-store`.
 
@@ -185,24 +192,22 @@ El contrato de los endpoints `datatable` acepta `draw`, `start`, `length`, `sear
 - **Credenciales:** usuario + contraseña validados con Zod; contraseñas almacenadas con **bcrypt** (12 rondas de sal).
 - **Sesión:** JWT firmado con **HS256** mediante `jose`, con expiración de **1 día**. Se envía en la cookie `session` con `httpOnly`, `sameSite: strict`, `path: /` y `secure` en producción.
 - **Revalidación por request:** `hooks.server.ts` verifica el token, comprueba que pertenezca al propósito de sesión, valida que el usuario exista y esté activo (`estado = true`) y expone `locals.user`. Si algo falla, borra la cookie.
-- **Cambio obligatorio:** si `mustChangePassword` está activo, el usuario es redirigido a `/auth/config` antes de entrar a `/app`.
+- **Época de sesión:** todos los tokens de sesión emitidos por login y configuración incluyen `sessionEpoch`, leído de `data/.session-epoch`. `hooks.server.ts` rechaza tokens sin la marca o con una época distinta y borra la cookie. El script de restauración incrementa la época solo después de aplicar la base nueva, de modo que las sesiones anteriores a una restauración quedan invalidadas. Al desplegar este cambio, los tokens antiguos (sin `sessionEpoch`) se invalidan una única vez.
+- **Cambio obligatorio:** si `mustChangePassword` está activo, toda petición a `/app` (páginas y endpoints) se redirige a `/auth/config`. El flag solo se limpia cuando la contraseña ya fue actualizada y las preguntas de seguridad quedaron guardadas; la prueba del cambio de contraseña viaja como claim firmado (`passwordChanged`) en la sesión.
 - **Recuperación:** token de propósito `password-recovery` con expiración de **10 minutos**; las respuestas de seguridad se comparan contra su hash bcrypt.
+- **Bloqueo por intentos fallidos:** tras **5** contraseñas incorrectas la cuenta queda bloqueada **15 minutos** (`usuarios.intentos_fallidos`, `usuarios.bloqueado_hasta`). Mientras el bloqueo esté vigente el login responde `423` sin validar la contraseña. Un login correcto, la recuperación, el cambio de contraseña o el desbloqueo desde `/app/usuarios` limpian el estado. El incremento y la decisión de bloqueo se hacen en una sola sentencia SQL. Los intentos y bloqueos quedan en la bitácora.
 
 ### 7.2 Autorización
 
 - **Roles:** `administrador` (acceso total) y `operador` (registro y consulta).
-- **Guardas:** `requireAuth` redirige a `/auth/login`; `requireRole` devuelve `403` si el rol no está permitido.
-- **Layouts:** `app/+layout.server.ts` exige sesión para todo `/app`; `app/(admin)/+layout.server.ts` exige rol `administrador` para `users`, `bitacora` y `configuraciones`.
-
 ### 7.3 Auditoría
 
-La tabla `bitacora` registra eventos de forma **append-only** (login, login fallido, logout, cambios de contraseña, recuperación, CRUD de cultores/agrupaciones/usuarios). El registro es *best-effort*: un fallo al insertar no interrumpe la operación principal, solo se reporta en consola.
+La tabla `bitacora` registra eventos de forma **append-only** (login, login fallido, logout, cambios de contraseña, recuperación, CRUD de cultores/agrupaciones/usuarios, respaldo y restauración). El registro es *best-effort*: un fallo al insertar no interrumpe la operación principal, solo se reporta en consola. La restauración además escribe `logs/restauracion.log`, que sobrevive al reemplazo de la base.
 
 ### 7.4 Estado actual y brechas conocidas
 
 Documentar lo que existe también implica documentar lo que falta. Estado verificado del código:
 
-- **Bloqueo por intentos fallidos:** el esquema define `intentos_fallidos` y `bloqueado_hasta`, pero el flujo de login **no los actualiza ni los evalúa**; el bloqueo de cuentas aún no está implementado.
 - **Integridad referencial:** las FK están declaradas, pero el runtime no activa `PRAGMA foreign_keys = ON` (solo `init-db.mjs` y los scripts de verificación lo hacen).
 - **Secreto JWT:** `JWT_SECRET` se consume con `$env/static/private`, por lo que se **incrusta en el build**, no se lee en runtime. Debe definirse con un valor fuerte en `app/.env` **antes** de ejecutar `bundle.sh`. Si se deja el valor de desarrollo, todas las instalaciones comparten el mismo secreto.
 - **`ADMIN_PASSWORD`:** `init-db.mjs` usa una contraseña aleatoria si la variable no está definida; si está definida, se usa esa. En producción conviene no fijarla para que cada instalación genere su propia clave.
@@ -222,33 +227,39 @@ El servidor escucha únicamente en `127.0.0.1`, por lo que no requiere reglas de
 
 ---
 
-## 9. Build y empaquetado (`scripts/bundle.sh`)
+## 9. Restauración de la base de datos
 
-El bundle se arma en Linux y se copia tal cual a la máquina destino. Pasos:
+La restauración reemplaza por completo `data/sistema.db` con el contenido de una copia `.db` aprobada por un administrador. Se hace en dos fases para no tocar la base viva desde la web: la aplicación valida y prepara el candidato, y `restaurar.bat` aplica el cambio con el servidor detenido.
 
-1. Verifica que existan los binarios (`node-x86/x64.exe`, `better_sqlite3-x86/x64.node`), `package.json` y `yarn.lock`.
-2. Instala dependencias de desarrollo y ejecuta `yarn build` (salvo `--skip-build`).
-3. Instala dependencias de producción con `--production --ignore-scripts --modules-folder` directamente en `dist/`, evitando que `better-sqlite3` descargue el prebuild de Linux.
-4. Copia `build/`, `package.json`, `yarn.lock`, `scripts/` (incluye `init-db.mjs` y `catalogo.json`) y `drizzle/`.
-5. Copia los binarios de Windows y los scripts de `deploy/`, normalizando finales de línea a CRLF.
-6. Verifica que el bundle contenga todos los archivos esperados y reporta tamaño y cantidad de archivos.
+### 9.1 Ruta rápida
 
-La base de datos **no** se crea durante el empaquetado: se crea en el destino con `install.bat`, de modo que cada instalación tenga su propia clave de administrador.
+1. En `/app/configuraciones`, abra «Restaurar respaldo», elija un archivo de `backups/` o suba un `.db` y confirme.
+2. La aplicación valida el candidato, crea un respaldo previo verificado y deja `data/restauracion/pendiente.json`.
+3. Cierre la ventana de la aplicación y ejecute `restaurar.bat`.
+4. Escriba `RESTAURAR`. El script detiene el servidor, respalda, intercambia, ejecuta `init-db.mjs`, valida, normaliza el onboarding y reinicia la aplicación.
 
----
+### 9.2 Garantías
 
-## 10. Pruebas y verificación
+| Punto | Comportamiento |
+| --- | --- |
+| Validación | Extensión `.db`, tamaño 1 byte–128 MB, cabecera SQLite, `integrity_check = ok`, tablas y columnas mínimas, administrador activo y migraciones conocidas. `foreign_key_check` solo advierte. |
+| Respaldo previo | La web crea `backups/pre-restauracion-<marca>.db`; `restore.js` crea `backups/restauracion-previa-<marca>.db` antes de intercambiar. |
+| Staging | El candidato queda en `data/restauracion/candidato-<marca>.db` con SHA-256 en `pendiente.json`; no se guardan rutas absolutas. |
+| Rollback | Si falla `init-db` o la post-validación, se restaura la base anterior y se conservan candidato y manifiesto para diagnóstico. |
+| Sesiones | El éxito incrementa `data/.session-epoch`; los tokens anteriores dejan de ser válidos. |
+| Onboarding | Los usuarios activos con `must_change_password = 0` y sin respuestas pasan a `1`; quienes ya tienen respuestas no se modifican. |
+| Servidor | `restore.js` no asume que el servidor esté detenido: si no puede mover la base por bloqueo, falla con «detenga el servidor». |
 
-- **Pruebas de instalación y seed:** `tests/install-archives.test.mjs`, `tests/install-db.test.mjs`, `tests/seed-catalogo.test.mjs`.
-- **Scripts de verificación funcional** (desde `app/`): `yarn verify:reportes`, `yarn verify:bitacora`, `yarn verify:paginacion`.
-- **Verificación de tipos:** `yarn check` (`svelte-check`).
+### 9.3 Advertencias operativas
 
----
+- Se pierden los datos creados después del respaldo restaurado.
+- Las credenciales, usuarios y preguntas pueden cambiar porque vienen del respaldo.
+- Ejecute siempre `restaurar.bat`; **nunca** `install.bat` para restaurar, porque el instalador elimina la base si `init-db` falla.
+- En producción, `init.vbs` define `BODY_SIZE_LIMIT=134217728` para permitir la subida de respaldos de hasta 128 MB.
 
-## 11. Decisiones de arquitectura y limitaciones
+### 9.4 Checklist de verificación
 
-- **Monolito full-stack por capas:** un solo proyecto y un solo proceso simplifican el despliegue y encajan con un entorno monousuario.
-- **SQLite embebido:** elimina la operación de un motor cliente-servidor; a cambio, el acceso es local y no admite concurrencia multiusuario distribuida.
-- **Bundle portable:** maximiza la autonomía en oficinas con Windows 8.1 y hardware limitado; a cambio, el build se produce fuera del destino y el runtime Node queda fijado en una rama EOL.
-- **Sin servidor web externo:** el propio Node sirve la aplicación en `127.0.0.1`; no hay proxy, TLS ni exposición a red.
-- **Seguridad de sesión basada en JWT + cookie:** correcta para el modelo local, con las brechas listadas en la sección 7.4 como trabajo pendiente.
+- [ ] `data/restauracion/pendiente.json` existe tras preparar y desaparece tras un éxito.
+- [ ] `data/sistema.db` no cambia durante la fase web.
+- [ ] `logs/restauracion.log` registra preparación, éxito o rollback.
+- [ ] Tras un fallo posterior al intercambio, la aplicación reinicia con la base anterior.
