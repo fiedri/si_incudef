@@ -30,6 +30,15 @@ function stamp(d) {
          `_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
 }
 
+// Los respaldos creados por la restauración (previos del web y previos del
+// proceso offline) son evidencia de seguridad y no deben borrarse por retención.
+function esRespaldoRetenible(nombre, mtimeMs, limite) {
+  if (!nombre.endsWith('.db')) return false;
+  if (nombre.startsWith('pre-restauracion-')) return false;
+  if (nombre.startsWith('restauracion-previa-')) return false;
+  return mtimeMs < limite;
+}
+
 async function main() {
   if (!fs.existsSync(DB_PATH)) {
     log(`sin base en ${DB_PATH}; nada que respaldar`);
@@ -61,21 +70,23 @@ async function main() {
   const limite = Date.now() - RETENTION_DAYS * 86400000;
   let borrados = 0;
   for (const f of fs.readdirSync(BACKUP_DIR)) {
-    if (!f.endsWith('.db')) continue;
     const full = path.join(BACKUP_DIR, f);
-    if (fs.statSync(full).mtimeMs < limite) {
-      fs.unlinkSync(full);
-      borrados++;
-    }
+    if (!esRespaldoRetenible(f, fs.statSync(full).mtimeMs, limite)) continue;
+    fs.unlinkSync(full);
+    borrados++;
   }
   if (borrados > 0) log(`retencion: ${borrados} respaldo(s) antiguo(s) eliminado(s)`);
 
   return 0;
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((e) => {
-    log(`ERROR: ${e.message}`);
-    process.exit(1);
-  });
+module.exports = { esRespaldoRetenible };
+
+if (require.main === module) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((e) => {
+      log(`ERROR: ${e.message}`);
+      process.exit(1);
+    });
+}

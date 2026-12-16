@@ -1,10 +1,14 @@
 import { SignJWT, jwtVerify } from "jose";
 import { JWT_SECRET } from "$env/static/private";
+import { readSessionEpoch } from "./session-epoch";
 
 const secretKey = new TextEncoder().encode(JWT_SECRET);
 
 export async function generateToken(payload) {
-  return await new SignJWT(payload)
+  // La época se centraliza aquí para que todo token de sesión (login y
+  // configuración) quede atado a la base vigente. Los tokens de recuperación
+  // usan generateRecoveryToken y NO llevan esta marca.
+  return await new SignJWT({ ...payload, sessionEpoch: readSessionEpoch() })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("1d")

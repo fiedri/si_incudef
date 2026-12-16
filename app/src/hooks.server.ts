@@ -1,4 +1,5 @@
 import { verifyToken } from "$lib/server/auth/jwt";
+import { readSessionEpoch } from "$lib/server/auth/session-epoch";
 import { findUserById } from "$lib/server/db/repositories/users.repositories";
 import { redirect } from "@sveltejs/kit";
 
@@ -16,7 +17,9 @@ export async function handle({ event, resolve }) {
     (typeof payload.id === "string" || typeof payload.id === "number") &&
     typeof payload.username === "string" &&
     (payload.role === "administrador" || payload.role === "operador") &&
-    typeof payload.mustChangePassword === "boolean";
+    typeof payload.mustChangePassword === "boolean" &&
+    typeof payload.sessionEpoch === "number" &&
+    payload.sessionEpoch === readSessionEpoch();
 
   const userId = hasSessionClaims && payload ? Number(payload.id) : NaN;
   const dbUser =

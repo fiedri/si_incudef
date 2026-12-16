@@ -11,6 +11,7 @@
 				"db:init": "node scripts/init-db.mjs",
 				"verify:reportes": "node scripts/verify-reportes.mjs",
 				"verify:respaldo": "node scripts/verify-respaldo.mjs",
+				"verify:restauracion": "node scripts/verify-restauracion.mjs",
 				"verify:auth": "node scripts/verify-auth.mjs",
 				"verify:bloqueo": "node scripts/verify-bloqueo.mjs",
 				"verify:bitacora": "node scripts/verify-bitacora.mjs",

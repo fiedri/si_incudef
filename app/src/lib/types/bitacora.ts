@@ -20,7 +20,8 @@ export type BitacoraAccion =
   | "actualizar"
   | "eliminar"
   | "integrantes_actualizados"
-  | "respaldo";
+  | "respaldo"
+  | "restauracion";
 
 export type BitacoraResultado = "exito" | "fallo";
 

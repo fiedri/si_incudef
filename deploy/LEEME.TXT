@@ -51,14 +51,38 @@ BASE DE DATOS
 RESPALDOS
   Ejecutar  backup.bat  una vez por dia, o programarlo.
   Los respaldos quedan en  backups\  y se conservan 30 dias.
+  Los respaldos de restauracion (pre-restauracion-* y
+  restauracion-previa-*) no se borran con la retencion.
   IMPORTANTE: la base de datos es un solo archivo, data\sistema.db.
   Sin respaldos no hay forma de recuperar la informacion.
+
+RESTAURAR UN RESPALDO
+  La restauracion REEMPLAZA todos los datos actuales por los del
+  respaldo elegido. Se pierden los cambios hechos despues de esa copia.
+  Las contrasenas, usuarios y preguntas pueden cambiar porque vienen
+  del respaldo.
+  Se hace en dos pasos:
+
+  1. En la aplicacion, abrir  Configuracion > Restaurar respaldo.
+     Elegir un archivo de  backups\  o subir un archivo .db (maximo
+     128 MB) y confirmar. La aplicacion valida el archivo y deja la
+     restauracion preparada. No cambia la base todavia.
+
+  2. Cerrar la ventana de la aplicacion. En la carpeta del sistema,
+     ejecutar  restaurar.bat  y escribir  RESTAURAR  cuando lo pida.
+     El script detiene el servidor, guarda un respaldo de seguridad,
+     aplica la base nueva, valida, y vuelve a iniciar la aplicacion.
+     Si algo falla, deja la base anterior funcionando.
+
+  NUNCA usar  install.bat  para restaurar: el instalador puede borrar
+  la base si la inicializacion falla.
 
 SI ALGO FALLA
   logs\instalacion.log      que paso al instalar (debe terminar en "OK")
   logs\inicializacion.log   que paso al crear la base de datos
   logs\servidor.log         que paso al iniciar
   logs\respaldo.log         que paso con los respaldos
+  logs\restauracion.log     que paso al preparar o aplicar una restauracion
   No borrar las carpetas data\ ni backups\.
 
 QUE NO HACER

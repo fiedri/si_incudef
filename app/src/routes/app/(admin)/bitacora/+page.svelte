@@ -135,6 +135,7 @@
           <option value="agrupaciones">Agrupaciones</option>
           <option value="usuarios">Usuarios</option>
           <option value="disciplinas">Disciplinas</option>
+          <option value="configuracion">Configuración</option>
         </select>
       </div>
 

@@ -28,6 +28,8 @@ env("HOST")          = "127.0.0.1"
 env("PORT")          = port
 env("ORIGIN")        = url
 env("DATABASE_PATH") = base & "\data\sistema.db"
+' Límite de cuerpo para subir respaldos de hasta 128 MB (adapter-node usa bytes).
+env("BODY_SIZE_LIMIT") = "134217728"
 
 sh.CurrentDirectory = base
 
