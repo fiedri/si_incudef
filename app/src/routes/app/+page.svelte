@@ -1,6 +1,7 @@
 <script lang="ts">
   import StadisticCards from "$lib/components/ui/StadisticCards.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import ExpandableContainer from "$lib/components/ui/ExpandableContainer.svelte";
   import { goto } from "$app/navigation";
   import type { PageData } from "./$types";
   import type { EstadoCultor } from "$lib/types/cultor";
@@ -127,50 +128,52 @@
           </span>
         </div>
 
-        <ul class="mt-3 flex flex-col">
-          {#each data.recientes as cultor}
-            <li
-              class="flex flex-wrap items-center gap-gutter-md border-b border-outline-variant/70 py-3 last:border-0"
-            >
-              <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-label-md font-bold text-primary"
+        <ExpandableContainer maxHeight={170}>
+          <ul class="mt-3 flex flex-col">
+            {#each data.recientes as cultor}
+              <li
+                class="flex flex-wrap items-center gap-gutter-md border-b border-outline-variant/70 py-3 last:border-0"
               >
-                {iniciales(`${cultor.nombres} ${cultor.apellidos}`)}
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="truncate text-label-md font-label text-on-surface">
-                  {cultor.nombres}
-                  {cultor.apellidos}
-                </p>
-                <p class="text-body-sm text-muted-foreground">
-                  C.I. {cultor.tipoCedula}-{cultor.cedula} · {formatearFecha(
-                    cultor.createdAt,
-                  )}
-                </p>
-              </div>
-              <div class="flex flex-wrap justify-end gap-1">
-                {#each cultor.disciplinas as disciplina}
-                  <span
-                    class="rounded-full border border-primary/20 bg-primary-container px-2 py-0.5 text-label-sm text-primary"
-                  >
-                    {disciplina}
-                  </span>
-                {/each}
-              </div>
-              <span
-                class="rounded-full px-2 py-0.5 text-label-sm font-label {estadoInfo[
-                  cultor.estadoCultor
-                ].classes}"
-              >
-                {estadoInfo[cultor.estadoCultor].label}
-              </span>
-            </li>
-          {:else}
-            <li class="py-3 text-body-sm text-muted-foreground">
-              No hay cultores registrados en los últimos 3 meses.
-            </li>
-          {/each}
-        </ul>
+                <div
+                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-label-md font-bold text-primary"
+                >
+                  {iniciales(`${cultor.nombres} ${cultor.apellidos}`)}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-label-md font-label text-on-surface">
+                    {cultor.nombres}
+                    {cultor.apellidos}
+                  </p>
+                  <p class="text-body-sm text-muted-foreground">
+                    C.I. {cultor.tipoCedula}-{cultor.cedula} · {formatearFecha(
+                      cultor.createdAt,
+                    )}
+                  </p>
+                </div>
+                <div class="flex flex-wrap justify-end gap-1">
+                  {#each cultor.disciplinas as disciplina}
+                    <span
+                      class="rounded-full border border-primary/20 bg-primary-container px-2 py-0.5 text-label-sm text-primary"
+                    >
+                      {disciplina}
+                    </span>
+                  {/each}
+                </div>
+                <span
+                  class="rounded-full px-2 py-0.5 text-label-sm font-label {estadoInfo[
+                    cultor.estadoCultor
+                  ].classes}"
+                >
+                  {estadoInfo[cultor.estadoCultor].label}
+                </span>
+              </li>
+            {:else}
+              <li class="py-3 text-body-sm text-muted-foreground">
+                No hay cultores registrados en los últimos 3 meses.
+              </li>
+            {/each}
+          </ul>
+        </ExpandableContainer>
       </article>
 
       <article
@@ -225,30 +228,32 @@
           Distribución aproximada del padrón.
         </p>
 
-        <div class="mt-4 flex flex-1 flex-col justify-between gap-gutter-md">
-          {#each data.destacadas as disciplina}
-            <div>
-              <div class="flex items-center justify-between text-body-sm">
-                <span class="text-on-surface">{disciplina.nombre}</span>
-                <span class="tabular-nums text-muted-foreground"
-                  >{numberFormat.format(disciplina.total)}</span
-                >
-              </div>
-              <div
-                class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-primary/70 dark:bg-primary-container"
-              >
+        <ExpandableContainer maxHeight={150}>
+          <div class="mt-4 flex flex-1 flex-col justify-between gap-gutter-md">
+            {#each data.destacadas as disciplina}
+              <div>
+                <div class="flex items-center justify-between text-body-sm">
+                  <span class="text-on-surface">{disciplina.nombre}</span>
+                  <span class="tabular-nums text-muted-foreground"
+                    >{numberFormat.format(disciplina.total)}</span
+                  >
+                </div>
                 <div
-                  class="h-full rounded-full bg-accent"
-                  style:width={`${disciplina.porcentaje}%`}
-                ></div>
+                  class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-primary/70 dark:bg-primary-container"
+                >
+                  <div
+                    class="h-full rounded-full bg-accent"
+                    style:width={`${disciplina.porcentaje}%`}
+                  ></div>
+                </div>
               </div>
-            </div>
-          {:else}
-            <p class="text-body-sm text-muted-foreground">
-              Aún no hay disciplinas con cultores registrados.
-            </p>
-          {/each}
-        </div>
+            {:else}
+              <p class="text-body-sm text-muted-foreground">
+                Aún no hay disciplinas con cultores registrados.
+              </p>
+            {/each}
+          </div>
+        </ExpandableContainer>
       </article>
     </div>
   </div>
