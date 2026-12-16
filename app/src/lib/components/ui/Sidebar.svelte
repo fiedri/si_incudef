@@ -124,7 +124,6 @@
 
  <hr class="border-muted-foreground border" > 
   <ul class="p-4">
-    {#if user.role === 'administrador'}
       <li>
         <a
           href="/app/configuraciones"
@@ -136,7 +135,6 @@
           Configuración
         </a>
       </li>
-    {/if}
  <li>
         <button
           class="inline-block w-full h-5 hover:bg-error p-5 rounded-sm text-md flex items-center font-sans capitalize font-bold gap-3 transition-all duration-300 ease-in-out" 
