@@ -2,6 +2,7 @@
   import { User, Lock, Eye, EyeOff } from "lucide-svelte";
   import { enhance } from "$app/forms";
   import { withSubmitting } from "$lib/utils/enhance";
+  import LoadingDots from "$lib/components/ui/LoadingDots.svelte";
   let showPassword = false;
   let logging = false;
   const submitLogin = withSubmitting((value) => (logging = value));
@@ -114,7 +115,14 @@
         {/if}
       {/if}
 
-      <button type="submit" class="btn-primary w-full disabled:bg-muted-foreground" disabled={logging}>{logging? "Iniciando...": "Iniciar Sesión" }</button>
+      <button type="submit" class="btn-primary w-full gap-gutter-sm disabled:bg-muted-foreground" disabled={logging}>
+        {#if logging}
+          Iniciando
+          <LoadingDots size="sm" label="Iniciando sesión" />
+        {:else}
+          Iniciar Sesión
+        {/if}
+      </button>
     </div>
   </form>
 

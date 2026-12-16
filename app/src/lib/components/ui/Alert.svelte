@@ -26,7 +26,7 @@
     aria-live="polite"
     transition:fly={{ y: -16, duration: 250, easing: cubicOut }}
     class={cn(
-      'fixed bottom-gutter-lg right-gutter-lg z-toast flex items-center justify-center w-full max-w-sm  gap-gutter-sm rounded border-l-4 px-gutter-md py-gutter-sm shadow-lg',
+      'fixed bottom-gutter-lg right-gutter-lg z-[70] flex items-center justify-center w-full max-w-sm  gap-gutter-sm rounded border-l-4 px-gutter-md py-gutter-sm shadow-lg',
       variants[current.variant]
     )}
   >

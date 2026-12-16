@@ -5,7 +5,7 @@
   import Button from "./Button.svelte";
   import "datatables.net-dt/css/dataTables.dataTables.min.css";
   import DataTable from "datatables.net-dt";
-  import { withSubmitting } from "$lib/utils/enhance";
+  import { withNotifications } from "$lib/utils/enhance";
 
   export let elements: Record<string, unknown>[] = [];
   export let title = "";
@@ -51,9 +51,10 @@
   let pendingRemove: { id: unknown } | null = null;
   let removing = false;
 
-  const submitRemove = withSubmitting(
+  const submitRemove = withNotifications(
     (value) => (removing = value),
     () => async ({ result, update }) => {
+      pendingRemove = null;
       await update({ invalidateAll: false });
       if (result.type === "success") {
         if (serverSide) reload(true);
@@ -156,7 +157,8 @@
           previous: "Anterior",
         },
         emptyTable: "No hay datos disponibles",
-        processing: "Cargando...",
+        processing:
+          '<span class="dt-loading-dots" role="status" aria-label="Cargando"><span></span><span></span><span></span></span>',
       },
     };
 
@@ -241,7 +243,6 @@
     if (removing || !pendingRemove || !removeForm) return;
     const input = removeForm.elements.namedItem(keyField) as HTMLInputElement;
     input.value = String(pendingRemove.id);
-    pendingRemove = null;
     removeForm.requestSubmit();
   }
 </script>
@@ -307,15 +308,21 @@
       <div class="mt-gutter-lg flex justify-end gap-gutter-sm">
         <Button
           type="button"
-          variant="primary"
-          className="border border-outline bg-transparent text-on-surface hover:bg-surface-container-low"
+          variant="destructive"
           on:click={() => (pendingRemove = null)}
         >
           Cancelar
         </Button>
-        <Button type="button" variant="destructive" on:click={confirmRemove} disabled={removing}>
-          {removing ? "Eliminando..." : "Eliminar"}
-        </Button>
+        <span class="inline-flex">
+          <Button type="button" variant="destructive" className="gap-gutter-sm" on:click={confirmRemove} disabled={removing}>
+            {#if removing}
+              Eliminando
+              <span class="dt-loading-dots dt-loading-dots-inline" aria-hidden="true"><span></span><span></span><span></span></span>
+            {:else}
+              Eliminar
+            {/if}
+          </Button>
+        </span>
       </div>
     </div>
   </div>
@@ -381,6 +388,62 @@
   .dt-wrap :global(.dt-length label),
   .dt-wrap :global(.dt-info) {
     @apply text-body-sm text-muted-foreground;
+  }
+
+  .dt-wrap :global(.dt-processing) {
+    @apply rounded border border-outline-variant bg-surface-container px-gutter-md py-gutter-sm text-body-sm text-on-surface-variant shadow-sm;
+  }
+
+  :global(.dt-loading-dots) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    vertical-align: middle;
+  }
+
+  :global(.dt-loading-dots > span) {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: currentColor;
+    animation: dt-loading-dot 1s ease-in-out infinite;
+  }
+
+  :global(.dt-loading-dots > span:nth-child(2)) {
+    animation-delay: 0.16s;
+  }
+
+  :global(.dt-loading-dots > span:nth-child(3)) {
+    animation-delay: 0.32s;
+  }
+
+  @keyframes -global-dt-loading-dot {
+    0%,
+    80%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.35;
+    }
+    40% {
+      transform: translateY(-4px);
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :global(.dt-loading-dots > span) {
+      animation: none;
+      opacity: 0.7;
+    }
+
+    :global(.dt-loading-dots > span:nth-child(2)) {
+      opacity: 0.5;
+    }
+
+    :global(.dt-loading-dots > span:nth-child(3)) {
+      opacity: 0.35;
+    }
   }
 
   .dt-wrap :global(.dt-input),

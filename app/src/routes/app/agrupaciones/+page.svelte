@@ -5,7 +5,6 @@
   import Button from "$lib/components/ui/Button.svelte";
   import CultorDetalleModal from "$lib/components/cultores/CultorDetalleModal.svelte";
   import AgregarDisciplinaInput from "$lib/components/disciplinas/AgregarDisciplinaInput.svelte";
-  import { alert } from "$lib/stores/alert.store";
   import {
     UsersRound,
     UserCheck,
@@ -21,10 +20,11 @@
   import { invalidate } from "$app/navigation";
   import type { SubmitFunction } from "@sveltejs/kit";
   import type { PageData } from "./$types";
-  import { withSubmitting } from "$lib/utils/enhance";
+  import { withNotifications, notifyError } from "$lib/utils/enhance";
+  import LoadingDots from "$lib/components/ui/LoadingDots.svelte";
+  import LoadingScreen from "$lib/components/ui/LoadingScreen.svelte";
 
   export let data: PageData;
-  export let form;
 
   type AgrupacionMiembro = {
     id: number;
@@ -78,7 +78,12 @@
   }) => {
     if (result.type === "success") {
       const payload = result.data as
-        | { disciplina?: { id: number; nombre: string }; intent?: string }
+        | {
+            disciplina?: { id: number; nombre: string };
+            intent?: string;
+            created?: boolean;
+            agrupacion?: { id: number; nombre: string };
+          }
         | undefined;
 
       if (payload?.intent === "disciplina" && payload.disciplina) {
@@ -88,15 +93,38 @@
         }
         nuevaDisciplina = "";
         agrupacionError = "";
+      } else if (payload?.intent === "agrupacion") {
+        closeModal();
+        tabla?.reload();
+        if (payload.created && payload.agrupacion) {
+          openIntegrantes(payload.agrupacion.id, payload.agrupacion.nombre, []);
+        }
+      }
+      void invalidate("app:agrupaciones");
+    } else if (result.type === "failure") {
+      const payload = result.data as
+        | { intent?: string; error?: string }
+        | undefined;
+
+      if (payload?.intent === "integrantes") {
+        integrantesError =
+          payload.error ?? "No se pudieron guardar los integrantes.";
+      } else if (payload?.intent === "agrupacion") {
+        agrupacionError =
+          payload.error ?? "No se pudo completar la operación.";
+      } else if (payload?.intent === "disciplina") {
+        agrupacionError =
+          payload.error ?? "No se pudo agregar la disciplina.";
       }
     }
 
     await update({ invalidateAll: false });
   };
 
-  const submitAgrupacion = withSubmitting(
+  const submitAgrupacion = withNotifications(
     (value) => (submitting = value),
     handleAgrupacionForm,
+    { error: false },
   );
 
   let integrantesModalVisible = false;
@@ -106,13 +134,25 @@
   let incluirInactivos = false;
   let integrantesError = "";
   let integrantesSubmitting = false;
-  const submitIntegrantes = withSubmitting(
+  const submitIntegrantes = withNotifications(
     (value) => (integrantesSubmitting = value),
-    () => async ({ update }) => {
+    () => async ({ result, update }) => {
+      if (result.type === "success") {
+        closeIntegrantes();
+        tabla?.reload();
+        void invalidate("app:agrupaciones");
+      } else if (result.type === "failure") {
+        const payload = result.data as { error?: string } | undefined;
+        integrantesError =
+          payload?.error ?? "No se pudieron guardar los integrantes.";
+      }
+
       await update({ invalidateAll: false });
     },
+    { error: false },
   );
   let cultorDetalle: CultorDetalle | null = null;
+  let cargandoCultorDetalle = false;
 
   let resultadosIntegrantes: CultorSeleccion[] = [];
   let buscandoIntegrantes = false;
@@ -257,38 +297,6 @@
     integrantesDraft.map(({ id, rol }) => ({ idCultor: id, rol }))
   );
 
-  let lastForm: unknown;
-  $: if (form && form !== lastForm) {
-    lastForm = form;
-    if (form.success) {
-      if (form.intent === "integrantes") {
-        closeIntegrantes();
-        if (form.notification) {
-          alert.show({ variant: "success", message: form.notification });
-        }
-        tabla?.reload();
-      } else if (form.intent === "agrupacion") {
-        closeModal();
-        if (form.notification) {
-          alert.show({ variant: "success", message: form.notification });
-        }
-        tabla?.reload();
-        if (form.created && form.agrupacion) {
-          openIntegrantes(form.agrupacion.id, form.agrupacion.nombre, []);
-        }
-      }
-      void invalidate("app:agrupaciones");
-    } else if (form.success === false) {
-      if (form.intent === "integrantes") {
-        integrantesError = form.error ?? "No se pudieron guardar los integrantes.";
-      } else if (form.intent === "agrupacion") {
-        agrupacionError = form.error ?? "No se pudo completar la operación.";
-      } else if (form.intent === "disciplina") {
-        agrupacionError = form.error ?? "No se pudo agregar la disciplina.";
-      }
-    }
-  }
-
   const numberFormat = new Intl.NumberFormat("es-VE", {
     maximumFractionDigits: 1,
   });
@@ -392,22 +400,20 @@
   }
 
   async function openCultorDetalle(id: number) {
+    if (cargandoCultorDetalle) return;
+    cargandoCultorDetalle = true;
     try {
       const res = await fetch(`/app/agrupaciones/cultores?id=${id}`);
       if (!res.ok) {
-        alert.show({
-          variant: "error",
-          message: "No se pudo cargar la información del cultor.",
-        });
+        notifyError("No se pudo cargar la información del cultor.");
         return;
       }
       const payload = (await res.json()) as { cultor?: CultorDetalle };
       cultorDetalle = payload.cultor ?? null;
     } catch {
-      alert.show({
-        variant: "error",
-        message: "No se pudo cargar la información del cultor.",
-      });
+      notifyError("No se pudo cargar la información del cultor.");
+    } finally {
+      cargandoCultorDetalle = false;
     }
   }
 
@@ -557,11 +563,14 @@
           <div class="flex justify-end gap-gutter-sm">
             <Button variant="destructive" type="button" on:click={closeModal}>Cancelar</Button>
             <Button type="submit" disabled={submitting}>
-              {submitting
-                ? "Guardando..."
-                : isEditing
-                  ? "Guardar cambios"
-                  : "Guardar"}
+              {#if submitting}
+                Guardando
+                <LoadingDots size="sm" className="ml-2" label="Guardando agrupación" />
+              {:else if isEditing}
+                Guardar cambios
+              {:else}
+                Guardar
+              {/if}
             </Button>
           </div>
         </div>
@@ -803,10 +812,11 @@
               >
                 {#if buscandoIntegrantes}
                   <p
-                    class="px-gutter-md py-gutter-sm text-body-sm text-muted-foreground"
+                    class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm text-body-sm text-muted-foreground"
                     role="status"
                   >
-                    Buscando cultores...
+                    Buscando cultores
+                    <LoadingDots size="sm" decorative />
                   </p>
                 {:else if busquedaIntegrantesError}
                   <p
@@ -947,7 +957,12 @@
                 Cancelar
               </Button>
               <Button type="submit" disabled={integrantesSubmitting}>
-                {integrantesSubmitting ? "Guardando..." : "Guardar integrantes"}
+                {#if integrantesSubmitting}
+                  Guardando
+                  <LoadingDots size="sm" className="ml-2" label="Guardando integrantes" />
+                {:else}
+                  Guardar integrantes
+                {/if}
               </Button>
             </div>
           </form>
@@ -959,4 +974,8 @@
 
 {#if cultorDetalle}
   <CultorDetalleModal cultor={cultorDetalle} onClose={closeCultorDetalle} />
+{/if}
+
+{#if cargandoCultorDetalle}
+  <LoadingScreen label="Cargando información del cultor" />
 {/if}

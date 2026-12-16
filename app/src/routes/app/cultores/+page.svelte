@@ -4,7 +4,6 @@
   import Button from "$lib/components/ui/Button.svelte";
   import CultorDetalleModal from "$lib/components/cultores/CultorDetalleModal.svelte";
   import AgregarDisciplinaInput from "$lib/components/disciplinas/AgregarDisciplinaInput.svelte";
-  import { alert } from "$lib/stores/alert.store";
   import {
     UsersRound,
     UserCheck,
@@ -22,7 +21,8 @@
   import type { CreateCultorInput } from "$lib/schemas/cultor";
   import type { CultorDetalle } from "$lib/types/cultor";
   import type { PageData } from "./$types";
-  import { withSubmitting } from "$lib/utils/enhance";
+  import { withNotifications } from "$lib/utils/enhance";
+  import LoadingDots from "$lib/components/ui/LoadingDots.svelte";
 
   export let data: PageData;
 
@@ -267,24 +267,6 @@
       }
 
       if (result.type === "success") {
-        const payload = result.data as
-          | {
-              cultor?: { nombres?: string; apellidos?: string };
-              notification?: string;
-            }
-          | undefined;
-        const nombreCompleto = [payload?.cultor?.nombres, payload?.cultor?.apellidos]
-          .filter((valor): valor is string => typeof valor === "string" && valor.length > 0)
-          .join(" ");
-
-        alert.show({
-          variant: "success",
-          message:
-            payload?.notification ??
-            (nombreCompleto
-              ? `${nombreCompleto} se registró correctamente.`
-              : "La operación se completó correctamente."),
-        });
         formError = "";
         closeModal();
         await update({ invalidateAll: false });
@@ -300,9 +282,23 @@
   };
 
   let submitting = false;
-  const submitCultor = withSubmitting(
+  const submitCultor = withNotifications(
     (value) => (submitting = value),
     handleCultorForm,
+    {
+      error: false,
+      success: (data) => {
+        const payload = data as
+          | { cultor?: { nombres?: string; apellidos?: string } }
+          | undefined;
+        const nombreCompleto = [payload?.cultor?.nombres, payload?.cultor?.apellidos]
+          .filter((valor): valor is string => typeof valor === "string" && valor.length > 0)
+          .join(" ");
+        return nombreCompleto
+          ? `${nombreCompleto} se registró correctamente.`
+          : "La operación se completó correctamente.";
+      },
+    },
   );
 
   function resolverUbicacion(parroquiaId: number) {
@@ -774,11 +770,14 @@
           <div class="flex justify-end gap-gutter-sm">
             <Button variant="destructive" type="button" on:click={closeModal}>Cancelar</Button>
             <Button type="submit" disabled={submitting}>
-              {submitting
-                ? "Guardando..."
-                : isEditing
-                  ? "Guardar cambios"
-                  : "Guardar"}
+              {#if submitting}
+                Guardando
+                <LoadingDots size="sm" className="ml-2" label="Guardando cultor" />
+              {:else if isEditing}
+                Guardar cambios
+              {:else}
+                Guardar
+              {/if}
             </Button>
           </div>
         </div>

@@ -14,6 +14,7 @@
   import { goto } from "$app/navigation";
   import Button from "$lib/components/ui/Button.svelte";
   import { withSubmitting } from "$lib/utils/enhance";
+  import LoadingDots from "$lib/components/ui/LoadingDots.svelte";
 
   type Question = { id: number; pregunta: string; placeholder: string };
   type RecoveryForm = {
@@ -184,8 +185,13 @@
           {/if}
 
           <div class="flex flex-row justify-end items-center">
-            <button type="submit" class="btn-primary disabled:bg-muted-foreground" disabled={submitting}>
-              {submitting ? "Verificando..." : "Continuar"}
+            <button type="submit" class="btn-primary gap-gutter-sm disabled:bg-muted-foreground" disabled={submitting}>
+              {#if submitting}
+                Verificando
+                <LoadingDots size="sm" label="Verificando usuario" />
+              {:else}
+                Continuar
+              {/if}
             </button>
           </div>
         </form>
@@ -261,8 +267,13 @@
             >
               Usar otro usuario
             </button>
-            <button type="submit" class="btn-primary disabled:bg-muted-foreground" disabled={submitting}>
-              {submitting ? "Verificando..." : "Verificar respuestas"}
+            <button type="submit" class="btn-primary gap-gutter-sm disabled:bg-muted-foreground" disabled={submitting}>
+              {#if submitting}
+                Verificando
+                <LoadingDots size="sm" label="Verificando respuestas" />
+              {:else}
+                Verificar respuestas
+              {/if}
             </button>
           </div>
         </form>
@@ -429,10 +440,15 @@
           <div class="flex flex-row justify-end items-center">
             <button
               type="submit"
-              class="btn-primary disabled:bg-muted-foreground"
+              class="btn-primary gap-gutter-sm disabled:bg-muted-foreground"
               disabled={!isValidForm || submitting}
             >
-              {submitting ? "Actualizando..." : "Actualizar contraseña"}
+              {#if submitting}
+                Actualizando
+                <LoadingDots size="sm" label="Actualizando contraseña" />
+              {:else}
+                Actualizar contraseña
+              {/if}
             </button>
           </div>
         </form>
